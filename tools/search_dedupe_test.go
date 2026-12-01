@@ -231,6 +231,7 @@ func TestDedupeSavingsPlansAreNotApplied(t *testing.T) {
 	assert.Equal(t, []common.Recommendation{rec}, kept)
 	require.Len(t, d.Groups, 1)
 	assert.Equal(t, "not_applied", d.Groups[0].Status)
+	assert.Equal(t, "this search does not check Savings Plan recommendations against recent commitments", d.Groups[0].Reason)
 	assert.Equal(t, 0, p.calls, "no client is resolved for an unchecked group")
 }
 

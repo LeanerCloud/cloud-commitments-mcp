@@ -49,7 +49,7 @@ const (
 // checked: an unknown service must never be silently deduplicated.
 func dedupeModeFor(rec common.Recommendation) (mode dedupeMode, reason string) {
 	if common.IsSavingsPlan(rec.Service) {
-		return dedupeNotApplied, "Savings Plan recommendations have no resource type or region to match"
+		return dedupeNotApplied, "this search does not check Savings Plan recommendations against recent commitments"
 	}
 	switch rec.Provider {
 	case common.ProviderAWS:

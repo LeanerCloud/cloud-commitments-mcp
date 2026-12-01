@@ -32,7 +32,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
   `all-upfront` (mcp#125); their upfront dry run looks up the offering
   (read-only, needs credentials) and no longer claims to never contact AWS. Real upfront audit records for these
   services carry the approved upfront in `estimated_cost`.
-  `cudly_aws_elasticache_ri_purchase` is unchanged (no provider guard).
 - Every real purchase passes `PurchaseOptions.RequestedAt`, the first-dispatch
   time of its idempotency key, recorded before the provider call and reused on
   retries (go#515: Redshift finds an earlier purchase by start time). With
@@ -89,12 +88,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+- `cudly_aws_elasticache_ri_purchase`: a `partial-upfront` or `all-upfront` dry run looks up the
+  offering (read-only, needs credentials) and returns its total upfront as `approved_upfront` and
+  `approved_currency`. The confirming call must pass both back; it is refused without them, and the
+  purchase is refused when the offering's upfront exceeds `approved_upfront` by more than 5%. Before,
+  ElastiCache bought at whatever the offering cost, bounded only by `CUDLY_MCP_MAX_COMMITMENT_USD`.
+  `no-upfront` purchases are unchanged.
+- The search dedupe summary now says Savings Plan recommendations are not checked by this search,
+  instead of claiming they have no resource type or region to match.
 - Bump `cloud-commitments-go` (pkg, aws, azure, gcp) from f4d3743da01a to 1db6ae185c13. It brings: Savings
   Plan search results now carry a `resource_type` (`Compute` or `EC2Instance:<family>`) and EC2 Instance
   ones a `region`, so not_applied Savings Plan groups in the dedupe summary split per region; Azure purchases with an ambiguous failure and no
   idempotency token are reported as outcome unknown; GCP commitment listing tolerates commitments without a vCPU resource and
   pages past the old cap; GCP recommendations of an unsupported shape are skipped instead of aborting
   the region; and the ElastiCache approved-upfront check.
+
 - `cudly_search_recommendations`: a GCP search where some recommendations could
   not be converted (and no region failed) no longer fails the search (it used
   to return an error). It now keeps the recommendations and reports

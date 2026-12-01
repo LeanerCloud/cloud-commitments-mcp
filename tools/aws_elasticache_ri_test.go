@@ -18,7 +18,7 @@ func validElastiCacheArgs() elasticacheRIPurchaseArgs {
 		NodeType:      "cache.r6g.large",
 		Count:         3,
 		TermYears:     1,
-		PaymentOption: "all-upfront",
+		PaymentOption: "no-upfront",
 		Engine:        "redis",
 	}
 }
