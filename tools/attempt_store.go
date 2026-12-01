@@ -25,7 +25,10 @@ const attemptStateVersion = 1
 // dispatch (PurchaseOptions.RequestedAt).
 type attemptState struct {
 	Attempts map[string]time.Time `json:"attempts"`
-	Version  int                  `json:"version"`
+	// Unknown maps a token to when an attempt on it ended with
+	// common.ErrOutcomeUnknown; see attempt_unknown.go.
+	Unknown map[string]time.Time `json:"unknown,omitempty"`
+	Version int                  `json:"version"`
 }
 
 var (
@@ -66,28 +69,44 @@ func firstAttemptTime(token string, service common.ServiceType) (time.Time, erro
 
 // fileFirstAttempt is firstAttemptTime for the persisted store at path.
 func fileFirstAttempt(path, token string, now time.Time) (time.Time, error) {
+	first := now
+	err := updateAttemptFile(path, now, func(st *attemptState) bool {
+		if t, ok := st.Attempts[token]; ok {
+			first = t
+			return false
+		}
+		st.Attempts[token] = now
+		return true
+	})
+	return first, err
+}
+
+// updateAttemptFile runs fn on the pruned state under the file lock and
+// rewrites the file when fn reports a change.
+func updateAttemptFile(path string, now time.Time, fn func(*attemptState) (changed bool)) error {
 	if err := ensureAuditLogDirectory(path); err != nil {
-		return time.Time{}, fmt.Errorf("prepare directory for %s: %w", path, err)
+		return fmt.Errorf("prepare directory for %s: %w", path, err)
 	}
 	unlock, err := lockBudgetFile(path+".lock", budgetLockTimeout)
 	if err != nil {
-		return time.Time{}, err
+		return err
 	}
 	defer unlock()
 	st, err := loadAttempts(path)
 	if err != nil {
-		return time.Time{}, err
+		return err
 	}
-	for k, t := range st.Attempts {
-		if now.Sub(t) > attemptRetention {
-			delete(st.Attempts, k)
+	for _, m := range []map[string]time.Time{st.Attempts, st.Unknown} {
+		for k, t := range m {
+			if now.Sub(t) > attemptRetention {
+				delete(m, k)
+			}
 		}
 	}
-	if t, ok := st.Attempts[token]; ok {
-		return t, nil
+	if !fn(&st) {
+		return nil
 	}
-	st.Attempts[token] = now
-	return now, writeStateAtomically(path, st, "first-attempt state")
+	return writeStateAtomically(path, st, "first-attempt state")
 }
 
 func loadAttempts(path string) (attemptState, error) {
@@ -104,10 +123,19 @@ func loadAttempts(path string) (attemptState, error) {
 	if err := dec.Decode(&st); err != nil || dec.More() || st.Version != attemptStateVersion || st.Attempts == nil {
 		return attemptState{}, fmt.Errorf("%s is corrupt", path)
 	}
-	for k, t := range st.Attempts {
-		if k == "" || t.IsZero() {
+	for _, m := range []map[string]time.Time{st.Attempts, st.Unknown} {
+		if k, bad := invalidAttemptEntry(m); bad {
 			return attemptState{}, fmt.Errorf("%s is corrupt: invalid entry %q", path, k)
 		}
 	}
 	return st, nil
+}
+
+func invalidAttemptEntry(m map[string]time.Time) (string, bool) {
+	for k, t := range m {
+		if k == "" || t.IsZero() {
+			return k, true
+		}
+	}
+	return "", false
 }

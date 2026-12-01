@@ -85,7 +85,7 @@ type PurchaseRequest struct {
 	// DISTINCT purchase from an otherwise-identical one (authorizes a
 	// deliberate repeat, e.g. "buy 3 more RIs" on top of an earlier "buy 3
 	// RIs" with the same parameters). When empty (the default), identical
-	// purchases dedupe so retries never double-buy. See idempotencyKeyFor.
+	// purchases dedupe, and a repeat after an unknown outcome is refused. See idempotencyKeyFor.
 	Nonce string
 
 	// CredentialScope identifies WHERE the purchase lands: the AWS profile,
@@ -443,6 +443,12 @@ func ExecutePurchase(ctx context.Context, req PurchaseRequest) (*PurchaseRespons
 		RequestedAt:      requestedAt,
 	}
 
+	if err := refuseUnknownOutcomeRedrive(ctx, client, rec, opts); err != nil {
+		reservation.settle(false)
+		recordPurchaseRefusal(req, rec, err)
+		return nil, err
+	}
+
 	return purchaseAndSettle(ctx, req, client, opts, reservation)
 }
 
@@ -460,7 +466,7 @@ func purchaseAndSettle(ctx context.Context, req PurchaseRequest, client provider
 		recordPurchaseAudit(rec, req.CredentialScope, common.PurchaseResult{Error: err}, auditStatusForError(err), false)
 		// Full provider error text surfaces to the caller (feedback:
 		// providers must never swallow the underlying SDK/HTTP error).
-		return nil, fmt.Errorf("purchase commitment failed: %w", err)
+		return nil, fmt.Errorf("purchase commitment failed: %w%s", err, noteUnknownOutcome(token, err))
 	}
 	auditResult := result
 	if !purchaseSucceeded(auditResult) && auditResult.Error == nil {
@@ -471,32 +477,8 @@ func purchaseAndSettle(ctx context.Context, req PurchaseRequest, client provider
 
 	resp := purchaseResponse(rec, result)
 	resp.OfferingClass = req.OfferingClass
+	if note := noteUnknownOutcome(token, auditResult.Error); note != "" {
+		resp.Error = strings.TrimSpace(resp.Error + note)
+	}
 	return resp, nil
-}
-
-// purchaseResponse maps a provider result to the tool response.
-func purchaseResponse(rec common.Recommendation, result common.PurchaseResult) *PurchaseResponse {
-	resp := &PurchaseResponse{
-		Success:           purchaseSucceeded(result),
-		DryRun:            result.DryRun,
-		CommitmentID:      result.CommitmentID,
-		Cost:              result.Cost,
-		OnDemandCost:      nonZeroCostPtr(rec.OnDemandCost),
-		EstimatedSavings:  nonZeroCostPtr(rec.EstimatedSavings),
-		SavingsPercentage: nonZeroCostPtr(rec.SavingsPercentage),
-		EffectiveDate:     rfc3339OrNil(result.Timestamp),
-		TermYears:         termYearsFromRecommendationTerm(string(rec.Term)),
-	}
-	if result.Error != nil {
-		resp.Error = result.Error.Error()
-	}
-	// Offer the insurance only once there is a real commitment to insure and
-	// the enrollment window has actually started. A provider that reports
-	// Success=false (or carries an Error) bought nothing, so pitching a
-	// 7-day window against a purchase that did not happen would be wrong on
-	// the facts, not merely premature.
-	if purchaseSucceeded(result) {
-		resp.Archera = archeraOffer()
-	}
-	return resp
 }

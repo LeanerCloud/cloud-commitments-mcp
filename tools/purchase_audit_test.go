@@ -151,6 +151,7 @@ func TestExecutePurchaseAuditStatusForOutcomeUnknown(t *testing.T) {
 		stderr = captureStandardLogger(t, func() {
 			_, _ = ExecutePurchase(context.Background(), PurchaseRequest{
 				Region: "us-east-1", Recommendation: testRecommendation(), Confirm: true, CredentialScope: "scope",
+				Nonce:         t.Name(), // an unknown outcome blocks a repeat of the same request
 				ResolveClient: func(_ context.Context) (provider.ServiceClient, error) { return fake, nil },
 			})
 		})

@@ -143,6 +143,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 
+- A real purchase whose outcome is unknown (for example a lost EC2 purchase
+  response) is no longer retryable with the same parameters: the identical call
+  is refused before any provider call, naming the commitment when the provider
+  lookup finds it. Only a fresh `idempotency_nonce` authorizes another purchase.
+  The record lives in the `CUDLY_MCP_BUDGET_STATE` attempt file, or in memory
+  only when that is unset (the refusal says which). Binaries from before this
+  change reject an attempt file that has the new `unknown` key and refuse to
+  purchase until it is removed. The tag-write-failure case is not covered yet.
 - The cumulative budget (`CUDLY_MCP_BUDGET_USD`, in memory and in
   `CUDLY_MCP_BUDGET_STATE`) adds and compares whole cents instead of float64
   dollars, so a residual such as 0.1 + 0.2 = 0.30000000000000004 no longer
