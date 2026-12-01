@@ -9,6 +9,7 @@ import (
 
 	"github.com/LeanerCloud/cloud-commitments-go/pkg/common"
 	"github.com/LeanerCloud/cloud-commitments-go/pkg/provider"
+	"github.com/LeanerCloud/cloud-commitments-go/providers/gcp"
 )
 
 const searchRecommendationsName = "cudly_search_recommendations"
@@ -43,7 +44,9 @@ const searchRecommendationsDescription = "Search for reserved-capacity purchase 
 	"the last 24 hours in the credentials' own account: a fully covered RDS, OpenSearch, Redshift or " +
 	"ElastiCache recommendation is removed and listed under dedupe.suppressed; EC2, Azure, GCP and MemoryDB " +
 	"recommendations that may be covered stay in the results and are listed under dedupe.flagged " +
-	"(possibly_covered). Check dedupe before acting. A failure to list existing commitments fails the search."
+	"(possibly_covered). Check dedupe before acting. A failure to list existing commitments fails the search. " +
+	"If the result carries an incomplete object, some GCP regions or recommendations are missing: the result is " +
+	"not the full menu, and count 0 with incomplete is not \"nothing to buy\"."
 
 // searchRecommendationsArgs mirrors common.RecommendationParams, adding the
 // provider selector and the optional per-call credential overrides from the
@@ -69,8 +72,21 @@ type searchRecommendationsArgs struct {
 // searchRecommendationsResult is the tool's structured output.
 type searchRecommendationsResult struct {
 	Dedupe          searchDedupe            `json:"dedupe"`
+	Incomplete      *searchIncomplete       `json:"incomplete,omitempty"`
 	Recommendations []common.Recommendation `json:"recommendations"`
 	Count           int                     `json:"count"`
+}
+
+// searchIncomplete reports a search that returned usable recommendations but
+// could not collect every region. The listed regions' recommendations are
+// unknown, not absent, so a caller must not read the result as the full menu.
+type searchIncomplete struct {
+	Message       string   `json:"message"`
+	FailedRegions []string `json:"failed_regions"`
+	// SkippedCount is the number of recommendations the provider dropped as
+	// unconvertible in the regions that did collect. Count only: the skip
+	// reasons name the recommendation, including its project number.
+	SkippedCount int `json:"skipped_count"`
 }
 
 type searchRecommendationsTool struct {
@@ -152,7 +168,7 @@ func (t *searchRecommendationsTool) handle(ctx context.Context, _ *mcp.CallToolR
 		return nil, searchRecommendationsResult{}, fmt.Errorf("get %s recommendations client: %w", providerType, err)
 	}
 
-	recs, err := fetchSearchCombos(ctx, recClient, providerType, service, term, args)
+	recs, incomplete, err := fetchSearchCombos(ctx, recClient, providerType, service, term, args)
 	if err != nil {
 		return nil, searchRecommendationsResult{}, err
 	}
@@ -162,7 +178,7 @@ func (t *searchRecommendationsTool) handle(ctx context.Context, _ *mcp.CallToolR
 		return nil, searchRecommendationsResult{}, err
 	}
 
-	return nil, searchRecommendationsResult{Count: len(recs), Recommendations: recs, Dedupe: dedupe}, nil
+	return nil, searchRecommendationsResult{Count: len(recs), Recommendations: recs, Dedupe: dedupe, Incomplete: incomplete}, nil
 }
 
 // searchCombo is one (term, payment option) pair to query. Cost Explorer's
@@ -251,6 +267,14 @@ func searchCombos(providerType common.ProviderType, service common.ServiceType, 
 // is indistinguishable from "these are all your options" and recreates the
 // exact defect this fan-out exists to fix. The error names the combo so a
 // retry is targeted.
+//
+// The one exception is a GCP partial result (gcp.AsPartialResult with failed
+// regions): the library returns the regions that did collect together with an
+// error naming the ones that did not. Those recommendations are kept and the
+// failed regions are reported in the returned searchIncomplete, so the caller
+// sees the gap instead of losing every usable recommendation. This is checked
+// before anything else because the partial error also unwraps to the regions'
+// context errors.
 func fetchSearchCombos(
 	ctx context.Context,
 	recClient provider.RecommendationsClient,
@@ -258,16 +282,22 @@ func fetchSearchCombos(
 	service common.ServiceType,
 	term string,
 	args searchRecommendationsArgs,
-) ([]common.Recommendation, error) {
+) ([]common.Recommendation, *searchIncomplete, error) {
 	combos := searchCombos(providerType, service, term, args.PaymentOption)
 	recs := make([]common.Recommendation, 0)
+	var failedRegions []string
+	skipped := 0
 	for _, combo := range combos {
 		got, err := recClient.GetRecommendations(ctx, recommendationParamsFromArgs(service, combo, args))
 		if err != nil {
-			if len(combos) == 1 {
-				return nil, fmt.Errorf("get recommendations: %w", err)
+			if partial := gcpPartialWithFailedRegions(providerType, err); partial != nil {
+				failedRegions = append(failedRegions, partial.FailedRegions()...)
+				skipped += partial.SkippedCount()
+			} else if len(combos) == 1 {
+				return nil, nil, fmt.Errorf("get recommendations: %w", err)
+			} else {
+				return nil, nil, fmt.Errorf("get recommendations (term=%s, payment_option=%s): %w", combo.term, combo.payment, err)
 			}
-			return nil, fmt.Errorf("get recommendations (term=%s, payment_option=%s): %w", combo.term, combo.payment, err)
 		}
 		for i := range got {
 			rec := &got[i]
@@ -281,7 +311,28 @@ func fetchSearchCombos(
 			recs = append(recs, *rec)
 		}
 	}
-	return recs, nil
+	if len(failedRegions) == 0 {
+		return recs, nil, nil
+	}
+	return recs, &searchIncomplete{
+		FailedRegions: failedRegions,
+		SkippedCount:  skipped,
+		Message:       incompleteMessage(failedRegions, skipped),
+	}, nil
+}
+
+// gcpPartialWithFailedRegions returns the GCP partial result in err's chain
+// when it names failed regions, or nil (including for a permission error,
+// which stays a hard failure).
+func gcpPartialWithFailedRegions(providerType common.ProviderType, err error) gcp.PartialResult {
+	if providerType != common.ProviderGCP {
+		return nil
+	}
+	partial, ok := gcp.AsPartialResult(err)
+	if !ok || len(partial.FailedRegions()) == 0 {
+		return nil
+	}
+	return partial
 }
 
 // trimSearchArgsIdentifiers returns args with surrounding whitespace
@@ -432,4 +483,15 @@ func validateSupportedService(prov provider.Provider, service string) (common.Se
 		names[i] = s.String()
 	}
 	return "", fmt.Errorf("invalid service %q for provider %s: must be one of %s", service, prov.Name(), strings.Join(names, ", "))
+}
+
+// incompleteMessage names what is missing from a partial result: the failed
+// regions, and the skipped recommendations when there are any.
+func incompleteMessage(failedRegions []string, skipped int) string {
+	msg := fmt.Sprintf("recommendations for %d region(s) could not be collected and are missing from this result: %s",
+		len(failedRegions), strings.Join(failedRegions, ", "))
+	if skipped > 0 {
+		msg += fmt.Sprintf("; %d recommendation(s) could not be converted and were skipped", skipped)
+	}
+	return msg
 }

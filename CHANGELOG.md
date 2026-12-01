@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- `cudly_search_recommendations` returns an `incomplete` object (`failed_regions`,
+  `skipped_count`, `message`) when some GCP regions fail to collect, and keeps
+  the recommendations from the regions that worked instead of failing the
+  whole search. A GCP permission-denied project now fails the search with a
+  typed error naming the missing role instead of returning an empty list. This
+  follows the `cloud-commitments-go` bump to f4d3743da01a.
+
 - `cudly_aws_ec2_ri_purchase`: a `partial-upfront` or `all-upfront` dry run
   looks up the offering (read-only) and returns its total upfront as
   `approved_upfront` and `approved_currency`. The confirming call must pass
