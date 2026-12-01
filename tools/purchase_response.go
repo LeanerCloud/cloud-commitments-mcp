@@ -41,8 +41,8 @@ func purchaseResponse(rec common.Recommendation, result common.PurchaseResult) *
 }
 
 // purchaseStatusAdopted is PurchaseResponse.Status when the provider found a
-// commitment already made for this request's idempotency token and bought
-// nothing.
+// commitment that already exists for this request's idempotency token (made by
+// an earlier call, or by this call after a lost response).
 const (
 	purchaseStatusAdopted   = "adopted"
 	purchaseStatusPurchased = "purchased"

@@ -50,8 +50,9 @@ const (
 	// auditStatusRefused is a real purchase a gate refused before any
 	// provider purchase call; error_message carries the reason.
 	auditStatusRefused = "refused"
-	// auditStatusAdopted is a real purchase call that found a commitment
-	// already made for the same idempotency token and bought nothing.
+	// auditStatusAdopted is a real purchase call that returned a commitment
+	// that already exists for the same idempotency token (made earlier, or by
+	// this call after a lost response).
 	auditStatusAdopted = "adopted"
 )
 

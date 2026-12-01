@@ -137,6 +137,7 @@ func TestRepeatedIdenticalPurchaseIsReportedAdopted(t *testing.T) {
 	assert.NotContains(t, strings.ToLower(second.Note), "no money")
 	assert.NotContains(t, strings.ToLower(second.Note), "nothing new was bought")
 	assert.Contains(t, second.Note, "idempotency_nonce")
+	assert.Contains(t, second.Note, "check the existing commitments first")
 	assert.Nil(t, second.Archera, "no new purchase, so no enrollment window to pitch")
 	assert.Equal(t, 1, srv.purchaseCount(), "the repeat must not buy")
 	assert.InDelta(t, spentAfterFirst, processBudget.committedUSD(), 1e-9, "an adopted purchase is not charged to the budget")
