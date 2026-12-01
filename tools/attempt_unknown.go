@@ -52,6 +52,18 @@ func noteUnknownOutcome(token string, err error) string {
 	return ""
 }
 
+// noteTagMissing blocks a repeat of a purchase that succeeded but whose dedupe
+// tag could not be written (a re-drive cannot find it by token and would buy
+// again), reusing the unknown-outcome block, and returns the warning for the
+// caller.
+func noteTagMissing(token string) string {
+	const msg = "The purchase SUCCEEDED, but its idempotency tag could not be written, so a repeat of this request cannot detect it. It must not be repeated."
+	if err := markUnknownOutcome(token); err != nil {
+		return msg + fmt.Sprintf(" Nothing will stop an identical repeat, because the block could not be recorded: %v", err)
+	}
+	return msg + " An identical call is now refused; use a fresh idempotency_nonce only to buy more."
+}
+
 // unknownOutcomeEnded returns when the unknown-outcome attempt on token ended.
 func unknownOutcomeEnded(token string) (ended time.Time, found, durable bool, err error) {
 	path := strings.TrimSpace(os.Getenv(EnvBudgetState))
@@ -90,12 +102,12 @@ func refuseUnknownOutcomeRedrive(ctx context.Context, client provider.ServiceCli
 		where = "kept in memory only (set " + EnvBudgetState + " to keep it across restarts)"
 	}
 	if verdict.IsFound() {
-		return fmt.Errorf("refusing real purchase: an earlier attempt with this request ended with an unknown outcome and the commitment exists (%s). Do not repeat it; use a fresh idempotency_nonce only to buy more. This block is %s", verdict.CommitmentID, where)
+		return fmt.Errorf("refusing real purchase: an earlier attempt with this request ended with an unknown outcome or succeeded without its dedupe tag, and the commitment exists (%s). Do not repeat it; use a fresh idempotency_nonce only to buy more. This block is %s", verdict.CommitmentID, where)
 	}
 	detail := verdict.Reason
 	if len(verdict.CandidateIDs) > 0 {
 		detail += "; candidates: " + strings.Join(verdict.CandidateIDs, ", ")
 	}
-	return fmt.Errorf("refusing real purchase: an earlier attempt with this request ended with an unknown outcome and the provider lookup could not confirm it (%s). It may have been bought: check the provider console, and if no matching commitment exists, repeat with a fresh idempotency_nonce. This block is %s",
+	return fmt.Errorf("refusing real purchase: an earlier attempt with this request ended with an unknown outcome, or succeeded without its dedupe tag, and the provider lookup could not confirm it (%s). If an earlier response reported success, it WAS bought: do not repeat it. Otherwise it may have been bought: check the provider console, and only if no matching commitment exists repeat with a fresh idempotency_nonce. This block is %s",
 		detail, where)
 }

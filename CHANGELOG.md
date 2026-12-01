@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- A purchase response can carry a `warning`. When an EC2 purchase succeeds but
+  its idempotency tag cannot be written, the response reports success with a
+  warning that it must not be repeated, and an identical second call is
+  refused (the same block as an unknown outcome).
+
 - `cudly_search_recommendations` returns an `incomplete` object (`failed_regions`,
   `skipped_count`, `message`) when some GCP regions fail to collect, and keeps
   the recommendations from the regions that worked instead of failing the

@@ -152,3 +152,60 @@ func TestEC2RedriveBlockSurvivesRestartAndUnresolvedReconcile(t *testing.T) {
 		assert.Equal(t, []string{"ri-a"}, api.bought)
 	}
 }
+
+// failingTagsEC2API buys fine but cannot write the idempotency tag, so a
+// re-drive could not find the reservation by token.
+type failingTagsEC2API struct{ *lostResponseEC2API }
+
+func (f *failingTagsEC2API) CreateTags(context.Context, *sdkec2.CreateTagsInput, ...func(*sdkec2.Options)) (*sdkec2.CreateTagsOutput, error) {
+	return nil, errors.New("tagging denied")
+}
+
+// A purchase that succeeded but could not be tagged is reported as bought,
+// and the identical retry must not buy again.
+func TestEC2RedriveAfterTagWriteFailureIsRefused(t *testing.T) {
+	api := &failingTagsEC2API{&lostResponseEC2API{pricedEC2API: newPricedEC2API(PaymentOptionNoUpfront, 0)}}
+	tool, _ := ec2ToolOverFakeAPI(api)
+	args := confirmed(upfrontEC2Args(PaymentOptionNoUpfront, "tag-failure-memory"), nil, "")
+
+	_, resp, err := tool.handle(context.Background(), nil, args)
+	require.NoError(t, err)
+	assert.True(t, resp.Success)
+	assert.Equal(t, "ri-a", resp.CommitmentID)
+	assert.Contains(t, resp.Warning, "must not be repeated")
+
+	_, _, err = tool.handle(context.Background(), nil, args)
+	require.Error(t, err, "the identical retry must be refused, not bought")
+	assert.Equal(t, []string{"ri-a"}, api.bought)
+	assert.Contains(t, err.Error(), "ri-a")
+	assert.Contains(t, err.Error(), "succeeded without its dedupe tag")
+	assert.NotContains(t, err.Error(), "ended with an unknown outcome and")
+}
+
+func TestNoteTagMissingReportsAFailedMark(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
+	t.Setenv(EnvBudgetState, filepath.Join(blocker, "state.json"))
+	got := noteTagMissing("tok")
+	assert.Contains(t, got, "must not be repeated")
+	assert.Contains(t, got, "could not be recorded")
+	assert.NotContains(t, got, "is now refused")
+}
+
+func TestExecutePurchaseMarksTagMissingResultNonRedrivable(t *testing.T) {
+	fake := &fakeServiceClient{purchaseResult: common.PurchaseResult{Success: true, CommitmentID: "ri-z", IdempotencyTagMissing: true}}
+	req := PurchaseRequest{
+		Region: "us-east-1", Recommendation: testRecommendation(), Confirm: true, CredentialScope: "scope",
+		Nonce:         "tag-missing-direct",
+		ResolveClient: func(_ context.Context) (provider.ServiceClient, error) { return fake, nil },
+	}
+	out := captureStandardLogger(t, func() {
+		_, err := ExecutePurchase(context.Background(), req)
+		require.NoError(t, err)
+	})
+	assert.Contains(t, out, "without dedupe tag")
+	_, err := ExecutePurchase(context.Background(), req)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "WAS bought", "a client that cannot reconcile must not suggest a fresh nonce as the first step")
+	assert.Equal(t, 1, fake.purchaseCalls)
+}

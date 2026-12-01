@@ -165,6 +165,9 @@ type PurchaseResponse struct {
 
 	CommitmentID string `json:"commitment_id,omitempty"`
 	Error        string `json:"error,omitempty"`
+	// Warning accompanies a successful purchase that needs the caller's
+	// attention (it must not be repeated).
+	Warning string `json:"warning,omitempty" jsonschema:"set on a successful purchase that must not be repeated, for example when its idempotency tag could not be written"`
 	// ApprovedCurrency is the currency of ApprovedUpfront (always USD).
 	ApprovedCurrency string `json:"approved_currency,omitempty" jsonschema:"partial/all-upfront dry runs of EC2, RDS, OpenSearch, Redshift and MemoryDB RIs only: currency of approved_upfront; pass it as approved_currency on the confirming call"`
 	// OfferingClass echoes the EC2 RI offering class so the user sees it in
@@ -479,6 +482,11 @@ func purchaseAndSettle(ctx context.Context, req PurchaseRequest, client provider
 	resp.OfferingClass = req.OfferingClass
 	if note := noteUnknownOutcome(token, auditResult.Error); note != "" {
 		resp.Error = strings.TrimSpace(resp.Error + note)
+	}
+	if result.IdempotencyTagMissing {
+		log.Printf("mcp purchase OK without dedupe tag: commitment_id=%s token=%s: a repeat cannot detect it",
+			auditResult.CommitmentID, common.MaskToken(token))
+		resp.Warning = noteTagMissing(token)
 	}
 	return resp, nil
 }
