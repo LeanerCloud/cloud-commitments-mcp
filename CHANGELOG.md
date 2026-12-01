@@ -89,6 +89,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+- `cudly_search_recommendations`: a GCP search where some recommendations could
+  not be converted (and no region failed) no longer fails the search (it used
+  to return an error). It now keeps the recommendations and reports
+  `incomplete` with `skipped_count` and a message, without `failed_regions`.
+  The result is not the full menu.
+
 - Bumped the `cloud-commitments-go` pins to 39dc6e7. Azure Advisor
   recommendations are now priced through the Retail Prices Pricer and skipped
   when they cannot be priced; rows already covered by Consumption are dropped,

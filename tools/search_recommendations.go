@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -45,7 +46,8 @@ const searchRecommendationsDescription = "Search for reserved-capacity purchase 
 	"ElastiCache recommendation is removed and listed under dedupe.suppressed; EC2, Azure, GCP and MemoryDB " +
 	"recommendations that may be covered stay in the results and are listed under dedupe.flagged " +
 	"(possibly_covered). Check dedupe before acting. A failure to list existing commitments fails the search. " +
-	"If the result carries an incomplete object, some GCP regions or recommendations are missing: the result is " +
+	"If the result carries an incomplete object, some GCP regions (failed_regions) or recommendations " +
+	"(skipped_count, dropped because they could not be converted) are missing: the result is " +
 	"not the full menu, and count 0 with incomplete is not \"nothing to buy\"."
 
 // searchRecommendationsArgs mirrors common.RecommendationParams, adding the
@@ -78,11 +80,12 @@ type searchRecommendationsResult struct {
 }
 
 // searchIncomplete reports a search that returned usable recommendations but
-// could not collect every region. The listed regions' recommendations are
-// unknown, not absent, so a caller must not read the result as the full menu.
+// could not collect every region or convert every recommendation. The listed
+// regions' recommendations are unknown, not absent, so a caller must not read
+// the result as the full menu.
 type searchIncomplete struct {
 	Message       string   `json:"message"`
-	FailedRegions []string `json:"failed_regions"`
+	FailedRegions []string `json:"failed_regions,omitempty"`
 	// SkippedCount is the number of recommendations the provider dropped as
 	// unconvertible in the regions that did collect. Count only: the skip
 	// reasons name the recommendation, including its project number.
@@ -269,12 +272,12 @@ func searchCombos(providerType common.ProviderType, service common.ServiceType, 
 // retry is targeted.
 //
 // The one exception is a GCP partial result (gcp.AsPartialResult with failed
-// regions): the library returns the regions that did collect together with an
-// error naming the ones that did not. Those recommendations are kept and the
-// failed regions are reported in the returned searchIncomplete, so the caller
-// sees the gap instead of losing every usable recommendation. This is checked
-// before anything else because the partial error also unwraps to the regions'
-// context errors.
+// regions or skipped recommendations): the library returns what did collect
+// together with an error naming the gaps. Those recommendations are kept and
+// the failed regions and skipped count are reported in the returned
+// searchIncomplete, so the caller sees the gap instead of losing every usable
+// recommendation. This is checked before anything else because the partial
+// error also unwraps to the regions' context errors.
 func fetchSearchCombos(
 	ctx context.Context,
 	recClient provider.RecommendationsClient,
@@ -290,7 +293,8 @@ func fetchSearchCombos(
 	for _, combo := range combos {
 		got, err := recClient.GetRecommendations(ctx, recommendationParamsFromArgs(service, combo, args))
 		if err != nil {
-			if partial := gcpPartialWithFailedRegions(providerType, err); partial != nil {
+			err = bareGCPPermissionError(providerType, err)
+			if partial := gcpPartialWithGaps(providerType, err); partial != nil {
 				failedRegions = append(failedRegions, partial.FailedRegions()...)
 				skipped += partial.SkippedCount()
 			} else if len(combos) == 1 {
@@ -311,7 +315,7 @@ func fetchSearchCombos(
 			recs = append(recs, *rec)
 		}
 	}
-	if len(failedRegions) == 0 {
+	if len(failedRegions) == 0 && skipped == 0 {
 		return recs, nil, nil
 	}
 	return recs, &searchIncomplete{
@@ -321,15 +325,33 @@ func fetchSearchCombos(
 	}, nil
 }
 
-// gcpPartialWithFailedRegions returns the GCP partial result in err's chain
-// when it names failed regions, or nil (including for a permission error,
-// which stays a hard failure).
-func gcpPartialWithFailedRegions(providerType common.ProviderType, err error) gcp.PartialResult {
+// bareGCPPermissionError narrows a chain that holds both a partial result and
+// a permission error to the permission error alone: the partial's text can
+// carry skip reasons, which name projects.
+func bareGCPPermissionError(providerType common.ProviderType, err error) error {
+	if providerType != common.ProviderGCP {
+		return err
+	}
+	var denied *gcp.PermissionDeniedError
+	if partial, ok := gcp.AsPartialResult(err); ok && partial != nil && errors.As(err, &denied) {
+		return denied
+	}
+	return err
+}
+
+// gcpPartialWithGaps returns the GCP partial result in err's chain when it
+// names failed regions or skipped recommendations, or nil (including for a
+// permission error, which stays a hard failure).
+func gcpPartialWithGaps(providerType common.ProviderType, err error) gcp.PartialResult {
 	if providerType != common.ProviderGCP {
 		return nil
 	}
+	var denied *gcp.PermissionDeniedError
+	if errors.As(err, &denied) {
+		return nil
+	}
 	partial, ok := gcp.AsPartialResult(err)
-	if !ok || len(partial.FailedRegions()) == 0 {
+	if !ok || (len(partial.FailedRegions()) == 0 && partial.SkippedCount() == 0) {
 		return nil
 	}
 	return partial
@@ -488,10 +510,13 @@ func validateSupportedService(prov provider.Provider, service string) (common.Se
 // incompleteMessage names what is missing from a partial result: the failed
 // regions, and the skipped recommendations when there are any.
 func incompleteMessage(failedRegions []string, skipped int) string {
-	msg := fmt.Sprintf("recommendations for %d region(s) could not be collected and are missing from this result: %s",
-		len(failedRegions), strings.Join(failedRegions, ", "))
-	if skipped > 0 {
-		msg += fmt.Sprintf("; %d recommendation(s) could not be converted and were skipped", skipped)
+	var parts []string
+	if len(failedRegions) > 0 {
+		parts = append(parts, fmt.Sprintf("recommendations for %d region(s) could not be collected and are missing from this result: %s",
+			len(failedRegions), strings.Join(failedRegions, ", ")))
 	}
-	return msg
+	if skipped > 0 {
+		parts = append(parts, fmt.Sprintf("%d recommendation(s) could not be converted and were skipped", skipped))
+	}
+	return strings.Join(parts, "; ")
 }
