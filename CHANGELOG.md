@@ -89,6 +89,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+- Bump `cloud-commitments-go` (pkg, aws, azure, gcp) from f4d3743da01a to 1db6ae185c13. It brings: Savings
+  Plan search results now carry a `resource_type` (`Compute` or `EC2Instance:<family>`) and EC2 Instance
+  ones a `region`, so not_applied Savings Plan groups in the dedupe summary split per region; Azure purchases with an ambiguous failure and no
+  idempotency token are reported as outcome unknown; GCP commitment listing tolerates commitments without a vCPU resource and
+  pages past the old cap; GCP recommendations of an unsupported shape are skipped instead of aborting
+  the region; and the ElastiCache approved-upfront check.
 - `cudly_search_recommendations`: a GCP search where some recommendations could
   not be converted (and no region failed) no longer fails the search (it used
   to return an error). It now keeps the recommendations and reports

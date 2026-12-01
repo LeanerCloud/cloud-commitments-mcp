@@ -72,10 +72,10 @@ require (
 )
 
 require (
-	github.com/LeanerCloud/cloud-commitments-go/pkg v0.0.0-20261201021507-f4d3743da01a
-	github.com/LeanerCloud/cloud-commitments-go/providers/aws v0.0.0-20261201021507-f4d3743da01a
-	github.com/LeanerCloud/cloud-commitments-go/providers/azure v0.0.0-20261201021507-f4d3743da01a
-	github.com/LeanerCloud/cloud-commitments-go/providers/gcp v0.0.0-20261201021507-f4d3743da01a
+	github.com/LeanerCloud/cloud-commitments-go/pkg v0.0.0-20261201052120-1db6ae185c13
+	github.com/LeanerCloud/cloud-commitments-go/providers/aws v0.0.0-20261201052120-1db6ae185c13
+	github.com/LeanerCloud/cloud-commitments-go/providers/azure v0.0.0-20261201052120-1db6ae185c13
+	github.com/LeanerCloud/cloud-commitments-go/providers/gcp v0.0.0-20261201052120-1db6ae185c13
 	github.com/aws/aws-sdk-go-v2/service/sts v1.53.0
 	github.com/google/jsonschema-go v0.4.3
 	github.com/google/uuid v1.6.0
