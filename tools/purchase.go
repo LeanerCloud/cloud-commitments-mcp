@@ -163,6 +163,13 @@ type PurchaseResponse struct {
 	// ONLY after a real purchase actually succeeds. See archeraOffer.
 	Archera *ArcheraOffer `json:"archera,omitempty"`
 
+	// Status is "purchased" for a real purchase that created a commitment and
+	// "adopted" when the provider returned a commitment that already existed;
+	// omitted for previews and failures.
+	Status string `json:"status,omitempty" jsonschema:"real purchases only: \"purchased\" (this call created the commitment) or \"adopted\" (the commitment already existed: bought by an earlier call, or by this call after a lost response; nothing beyond it was bought). Read this, not success, to learn what happened"`
+	// Note explains an adopted result in plain words.
+	Note string `json:"note,omitempty"`
+
 	CommitmentID string `json:"commitment_id,omitempty"`
 	Error        string `json:"error,omitempty"`
 	// Warning accompanies a successful purchase that needs the caller's
@@ -174,8 +181,10 @@ type PurchaseResponse struct {
 	// the preview before buying; omitted for other products.
 	OfferingClass string `json:"offering_class,omitempty"`
 	TermYears     int    `json:"term_years,omitempty"`
-	Success       bool   `json:"success"`
+	Success       bool   `json:"success" jsonschema:"the requested commitment exists. It does not mean this call spent money: read status"`
 	DryRun        bool   `json:"dry_run"`
+	// ExistingCommitment is true when CommitmentID is an earlier commitment.
+	ExistingCommitment bool `json:"existing_commitment,omitempty"`
 }
 
 // ArcheraOffer is the post-purchase Archera underutilization-insurance offer.
@@ -475,7 +484,11 @@ func purchaseAndSettle(ctx context.Context, req PurchaseRequest, client provider
 	if !purchaseSucceeded(auditResult) && auditResult.Error == nil {
 		auditResult.Error = errors.New(providerFailureWithoutDetail)
 	}
-	logPurchaseOutcome(rec, token, auditResult.CommitmentID, purchaseSucceeded(auditResult), auditResult.Error)
+	if adoptedExisting(auditResult) {
+		log.Printf("mcp purchase ADOPTED existing commitment: commitment_id=%s token=%s", auditResult.CommitmentID, common.MaskToken(token))
+	} else {
+		logPurchaseOutcome(rec, token, auditResult.CommitmentID, purchaseSucceeded(auditResult), auditResult.Error)
+	}
 	recordPurchaseAudit(rec, req.CredentialScope, auditResult, auditStatusFor(auditResult), false)
 
 	resp := purchaseResponse(rec, result)

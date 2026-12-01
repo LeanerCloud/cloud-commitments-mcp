@@ -88,6 +88,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+- A purchase response now has `status` (`purchased` or `adopted`). A purchase the
+  provider adopted because the commitment already exists (an identical repeat
+  call, or a retry after a lost response) is no longer reported as a new
+  success: it carries `status: "adopted"`, `existing_commitment: true` and a
+  `note` to check existing commitments before using a fresh `idempotency_nonce`;
+  it has no `archera` offer, and the audit record has `status: "adopted"`
+  instead of `"success"`. `success` means the commitment exists, not that this
+  call spent money. `cudly_aws_savingsplans_purchase` repeats are not yet
+  detected as adopted: the library does not flag token replays for Savings Plans.
+
 - `cudly_aws_elasticache_ri_purchase`: a `partial-upfront` or `all-upfront` dry run looks up the
   offering (read-only, needs credentials) and returns its total upfront as `approved_upfront` and
   `approved_currency`. The confirming call must pass both back; it is refused without them, and the
