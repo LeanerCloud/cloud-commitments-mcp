@@ -432,7 +432,14 @@ func TestToolCallArgumentsNullOrAbsentApplyDefaults(t *testing.T) {
 			})
 			require.NoError(t, err, "server must stay alive and answer")
 			require.True(t, result.IsError, "required fields are missing, so this is a tool error, never a purchase")
-			require.NoError(t, session.Ping(ctx, nil), "server must still be alive after the call")
+			// Use a real tool call rather than Ping (removed in MCP protocol 2026-07-28)
+			// or ListTools (client-cacheable per SEP-2549) to confirm the server still answers.
+			alive, err := session.CallTool(ctx, &gosdk.CallToolParams{
+				Name:      "cudly_list_commitment_actions",
+				Arguments: map[string]any{},
+			})
+			require.NoError(t, err, "server must still be alive after the call")
+			require.False(t, alive.IsError, "follow-up tool call must succeed")
 		})
 	}
 }
