@@ -22,7 +22,10 @@ import (
 // or "true".
 const EnvAllowCountOverrideParam = "CUDLY_MCP_ALLOW_COUNT_OVERRIDE_PARAM"
 
-const elicitConfirmationField = "confirmation"
+const (
+	elicitConfirmationField = "confirmation"
+	elicitRequestKey        = "confirm_over_recommended"
+)
 
 // LookupRecommendationsFunc fetches live recommendations for the target
 // purchase's provider, service, region, term, and payment option.
@@ -42,6 +45,13 @@ func sessionFromCall(req *mcp.CallToolRequest) *mcp.ServerSession {
 		return nil
 	}
 	return req.Session
+}
+
+func inputResponsesFromCall(req *mcp.CallToolRequest) mcp.InputResponseMap {
+	if req == nil || req.Params == nil {
+		return nil
+	}
+	return req.Params.InputResponses
 }
 
 func memoizedProvider(
@@ -97,6 +107,7 @@ func wireCountPurchaseLookup(
 	cfg *provider.Config,
 ) {
 	req.Session = sessionFromCall(callReq)
+	req.InputResponses = inputResponsesFromCall(callReq)
 	req.CountOverrideConfirmation = confirmation
 	getProv := memoizedProvider(createProvider, string(req.Recommendation.Provider), cfg)
 	req.ResolveClient = func(ctx context.Context) (provider.ServiceClient, error) {
@@ -112,30 +123,45 @@ func wireCountPurchaseLookup(
 	req.LookupRecommendations = makeRecommendationLookup(getProv, req.Recommendation)
 }
 
-func enforceQuantityOverrideGate(ctx context.Context, req PurchaseRequest, rec common.Recommendation) error {
+func enforceQuantityOverrideGate(ctx context.Context, req PurchaseRequest, rec common.Recommendation) (*mcp.CallToolResult, error) {
 	if req.LookupRecommendations == nil {
-		return nil
+		return nil, nil
 	}
 	recs, incomplete, err := req.LookupRecommendations(ctx)
 	if err != nil {
-		return fmt.Errorf("refusing real purchase: live recommendation lookup failed: %w", err)
+		return nil, fmt.Errorf("refusing real purchase: live recommendation lookup failed: %w", err)
 	}
 	if incomplete != nil && slices.Contains(incomplete.FailedRegions, rec.Region) {
-		return fmt.Errorf("refusing real purchase: live recommendation lookup incomplete for region %s: %s",
+		return nil, fmt.Errorf("refusing real purchase: live recommendation lookup incomplete for region %s: %s",
 			rec.Region, incomplete.Message)
 	}
 	recommended := matchRecommendedCount(rec, recs)
 	if rec.Count <= recommended {
-		return nil
+		return nil, nil
 	}
 	if incomplete != nil && incomplete.SkippedCount > 0 {
-		return fmt.Errorf("refusing real purchase: cannot verify live recommendation count for %s %s in %s: %s",
+		return nil, fmt.Errorf("refusing real purchase: cannot verify live recommendation count for %s %s in %s: %s",
 			rec.Service, rec.ResourceType, rec.Region, incomplete.Message)
 	}
 	if sessionSupportsFormElicitation(req.Session) {
-		return elicitQuantityOverride(ctx, req.Session, rec, rec.Count, recommended)
+		return handleFormElicitationOverride(req, rec, rec.Count, recommended)
 	}
-	return checkQuantityOverrideFallback(req, rec.Count, recommended)
+	return nil, checkQuantityOverrideFallback(req, rec.Count, recommended)
+}
+
+func handleFormElicitationOverride(
+	req PurchaseRequest,
+	rec common.Recommendation,
+	requested, recommended int,
+) (*mcp.CallToolResult, error) {
+	if raw, ok := req.InputResponses[elicitRequestKey]; ok {
+		elicitRes, isElicit := raw.(*mcp.ElicitResult)
+		if !isElicit {
+			return nil, fmt.Errorf("refusing real purchase: unexpected elicitation response type %T", raw)
+		}
+		return nil, validateElicitQuantityResult(elicitRes, requested, recommended)
+	}
+	return elicitQuantityPrompt(rec, requested, recommended), nil
 }
 
 func sessionSupportsFormElicitation(session *mcp.ServerSession) bool {
@@ -152,12 +178,7 @@ func sessionSupportsFormElicitation(session *mcp.ServerSession) bool {
 	return ec.Form != nil || ec.URL == nil
 }
 
-func elicitQuantityOverride(
-	ctx context.Context,
-	session *mcp.ServerSession,
-	rec common.Recommendation,
-	requested, recommended int,
-) error {
+func elicitQuantityPrompt(rec common.Recommendation, requested, recommended int) *mcp.CallToolResult {
 	phrase := common.QuantityOverridePhrase(requested, recommended)
 	params := &mcp.ElicitParams{
 		Mode: "form",
@@ -178,12 +199,10 @@ func elicitQuantityOverride(
 			Required: []string{elicitConfirmationField},
 		},
 	}
-	res, err := session.Elicit(ctx, params)
-	if err != nil {
-		return fmt.Errorf("refusing real purchase: elicitation for over-recommended quantity (%d vs %d) failed: %w",
-			requested, recommended, err)
+	return &mcp.CallToolResult{
+		InputRequests: mcp.InputRequestMap{elicitRequestKey: params},
+		RequestState:  "quantity-override",
 	}
-	return validateElicitQuantityResult(res, requested, recommended)
 }
 
 func validateElicitQuantityResult(res *mcp.ElicitResult, requested, recommended int) error {

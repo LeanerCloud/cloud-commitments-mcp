@@ -151,9 +151,12 @@ func (t *azureComputeRIPurchaseTool) handle(ctx context.Context, callReq *mcp.Ca
 	}
 	cfg := &provider.Config{Name: string(common.ProviderAzure), AzureSubscriptionID: azureCredentialScope(args.AzureSubscriptionID), Region: region}
 	wireCountPurchaseLookup(&req, callReq, args.CountOverrideConfirmation, t.createProvider, cfg)
-	resp, err := ExecutePurchase(ctx, req)
+	callRes, resp, err := ExecutePurchaseResult(ctx, req)
 	if err != nil {
 		return nil, PurchaseResponse{}, err
+	}
+	if callRes != nil {
+		return callRes, PurchaseResponse{}, nil
 	}
 	return nil, *resp, nil
 }

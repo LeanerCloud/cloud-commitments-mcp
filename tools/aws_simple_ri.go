@@ -191,9 +191,12 @@ func (t *simpleAWSRIPurchaseTool) handle(ctx context.Context, callReq *mcp.CallT
 		return nil, PurchaseResponse{}, err
 	}
 
-	resp, err := ExecutePurchase(ctx, req)
+	callRes, resp, err := ExecutePurchaseResult(ctx, req)
 	if err != nil {
 		return nil, PurchaseResponse{}, err
+	}
+	if callRes != nil {
+		return callRes, PurchaseResponse{}, nil
 	}
 	if quote != nil {
 		resp.ApprovedUpfront = &quote.total

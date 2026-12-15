@@ -81,6 +81,7 @@ type PurchaseRequest struct {
 	ResolveClient         ResolveClientFunc
 	LookupRecommendations LookupRecommendationsFunc
 	Session               *mcp.ServerSession
+	InputResponses        mcp.InputResponseMap
 	Region                string
 	// CountOverrideConfirmation is the opt-in fallback phrase used only when
 	// the client does not support form elicitation and
@@ -376,30 +377,37 @@ func authorizeRealPurchase(req PurchaseRequest, rec common.Recommendation) (purc
 
 // preflightRealPurchase runs every gate that can refuse a real purchase
 // before PurchaseCommitment is called: authorizeRealPurchase, client
-// resolution, the USD cap and the cumulative budget. Any error it returns is
-// a refusal, and ExecutePurchase audits it once via recordPurchaseRefusal.
-func preflightRealPurchase(ctx context.Context, req PurchaseRequest, rec common.Recommendation) (provider.ServiceClient, *budgetReservation, error) {
+// resolution, the USD cap, the over-recommended quantity gate, and the
+// cumulative budget. A non-nil promptResult asks the MCP client for
+// elicitation input via SEP-2322 InputRequests without recording a refusal;
+// any error it returns is a refusal, and ExecutePurchaseResult audits it once
+// via recordPurchaseRefusal.
+func preflightRealPurchase(ctx context.Context, req PurchaseRequest, rec common.Recommendation) (provider.ServiceClient, *budgetReservation, *mcp.CallToolResult, error) {
 	limits, err := authorizeRealPurchase(req, rec)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	client, err := req.ResolveClient(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("resolve %s service client: %w", rec.Provider, err)
+		return nil, nil, nil, fmt.Errorf("resolve %s service client: %w", rec.Provider, err)
 	}
 	usd, err := enforceUSDCap(ctx, client, rec, req.OfferingClass, limits.usd)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	if gateErr := enforceQuantityOverrideGate(ctx, req, rec); gateErr != nil {
-		return nil, nil, gateErr
+	promptResult, gateErr := enforceQuantityOverrideGate(ctx, req, rec)
+	if gateErr != nil {
+		return nil, nil, nil, gateErr
+	}
+	if promptResult != nil {
+		return nil, nil, promptResult, nil
 	}
 	reservation, err := reserveBudget(usd, limits.budget)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	log.Printf("mcp budget: reserved %s of %.2f USD (committed %s)", reservation.usd, limits.budget, reservation.committed)
-	return client, reservation, nil
+	return client, reservation, nil, nil
 }
 
 // recordPurchaseRefusal is the single place a pre-purchase refusal leaves a
@@ -414,25 +422,35 @@ func recordPurchaseRefusal(req PurchaseRequest, rec common.Recommendation, reaso
 	recordPurchaseAudit(rec, req.CredentialScope, common.PurchaseResult{Error: reason}, auditStatusRefused, false)
 }
 
-// ExecutePurchase runs the shared dry_run/confirm safety gate, then every
-// gate in authorizeRealPurchase (operator opt-in via EnvEnableRealPurchases,
-// and a determinable target account), and for a real purchase that clears
-// them all, resolves the service client and calls PurchaseCommitment with
-// PurchaseSourceMCP and a derived idempotency token. It never calls
-// ResolveClient in preview mode, so a preview makes zero provider/SDK calls;
-// it also never calls ResolveClient when any authorizeRealPurchase gate
-// refuses, so a disabled server -- or one that cannot tell which account a
-// purchase would land in -- makes zero provider/SDK calls either.
+// ExecutePurchase runs ExecutePurchaseResult and fails closed if an
+// intermediate elicitation InputRequests result is returned (use
+// ExecutePurchaseResult in MCP tool handlers).
 func ExecutePurchase(ctx context.Context, req PurchaseRequest) (*PurchaseResponse, error) {
-	mode, err := decidePurchaseMode(req.DryRun, req.Confirm)
+	promptResult, resp, err := ExecutePurchaseResult(ctx, req)
 	if err != nil {
 		return nil, err
+	}
+	if promptResult != nil {
+		return nil, errors.New("refusing real purchase: elicitation required before purchase")
+	}
+	return resp, nil
+}
+
+// ExecutePurchaseResult runs the shared dry_run/confirm safety gate, then
+// every gate in preflightRealPurchase (including over-recommended elicitation
+// via InputRequests when needed), and for a real purchase that clears them all,
+// calls PurchaseCommitment with PurchaseSourceMCP and a derived idempotency
+// token.
+func ExecutePurchaseResult(ctx context.Context, req PurchaseRequest) (*mcp.CallToolResult, *PurchaseResponse, error) {
+	mode, err := decidePurchaseMode(req.DryRun, req.Confirm)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	rec := req.Recommendation
 	if mode == modePreview {
 		recordPurchaseAudit(rec, req.CredentialScope, common.PurchaseResult{DryRun: true}, auditStatusSkipped, true)
-		return &PurchaseResponse{
+		return nil, &PurchaseResponse{
 			Success:           true,
 			DryRun:            true,
 			Cost:              nonZeroCostPtr(rec.CommitmentCost),
@@ -444,10 +462,13 @@ func ExecutePurchase(ctx context.Context, req PurchaseRequest) (*PurchaseRespons
 		}, nil
 	}
 
-	client, reservation, refusal := preflightRealPurchase(ctx, req, rec)
+	client, reservation, promptResult, refusal := preflightRealPurchase(ctx, req, rec)
 	if refusal != nil {
 		recordPurchaseRefusal(req, rec, refusal)
-		return nil, refusal
+		return nil, nil, refusal
+	}
+	if promptResult != nil {
+		return promptResult, nil, nil
 	}
 
 	token := common.DeriveIdempotencyToken(idempotencyKeyFor(req.Region, rec, req.CredentialScope, req.Nonce, req.OfferingClass), 0)
@@ -455,7 +476,7 @@ func ExecutePurchase(ctx context.Context, req PurchaseRequest) (*PurchaseRespons
 	if err != nil {
 		reservation.settle(false)
 		recordPurchaseRefusal(req, rec, err)
-		return nil, err
+		return nil, nil, err
 	}
 	opts := common.PurchaseOptions{
 		Source:           common.PurchaseSourceMCP,
@@ -464,13 +485,14 @@ func ExecutePurchase(ctx context.Context, req PurchaseRequest) (*PurchaseRespons
 		RequestedAt:      requestedAt,
 	}
 
-	if err := refuseUnknownOutcomeRedrive(ctx, client, rec, opts); err != nil {
+	if redriveErr := refuseUnknownOutcomeRedrive(ctx, client, rec, opts); redriveErr != nil {
 		reservation.settle(false)
-		recordPurchaseRefusal(req, rec, err)
-		return nil, err
+		recordPurchaseRefusal(req, rec, redriveErr)
+		return nil, nil, redriveErr
 	}
 
-	return purchaseAndSettle(ctx, req, client, opts, reservation)
+	resp, err := purchaseAndSettle(ctx, req, client, opts, reservation)
+	return nil, resp, err
 }
 
 // purchaseAndSettle makes the purchase call, logs and audits it, and settles

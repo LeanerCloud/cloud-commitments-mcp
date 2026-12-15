@@ -115,9 +115,12 @@ func (t *gcpComputeEngineCUDPurchaseTool) handle(ctx context.Context, callReq *m
 	}
 	cfg := &provider.Config{Name: string(common.ProviderGCP), GCPProjectID: CredentialScope(args.GCPProjectID, gcpProjectEnvVar), Region: region}
 	wireCountPurchaseLookup(&req, callReq, args.CountOverrideConfirmation, t.createProvider, cfg)
-	resp, err := ExecutePurchase(ctx, req)
+	callRes, resp, err := ExecutePurchaseResult(ctx, req)
 	if err != nil {
 		return nil, PurchaseResponse{}, err
+	}
+	if callRes != nil {
+		return callRes, PurchaseResponse{}, nil
 	}
 	return nil, *resp, nil
 }
