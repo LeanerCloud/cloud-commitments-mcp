@@ -119,7 +119,9 @@ func (t *simpleAWSRIPurchaseTool) Descriptor() Descriptor {
 				"looks up the offering in AWS (read-only, needs credentials) and returns its total upfront as "+
 				"approved_upfront and approved_currency; the confirming call (dry_run=false, confirm=true) must pass "+
 				"both back unchanged, and is refused without them or when the offering's upfront has risen more than "+
-				"5%% above approved_upfront. No-upfront purchases take neither field, and their dry run never contacts AWS.",
+				"5%% above approved_upfront. No-upfront purchases take neither field, and their dry run never contacts AWS. "+
+				"Before a real purchase, the server checks live recommendations and requires interactive form elicitation "+
+				"(typing \"buy <requested> instead of <recommended>\") if count exceeds the recommended quantity.",
 			t.spec.displayName),
 		Annotations:         purchaseAnnotations(t.title()),
 		RealPurchaseEnabled: true,

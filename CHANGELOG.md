@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Over-recommended purchase gate for count-based RI/CUD tools (`cudly_aws_*_ri_purchase`, `cudly_azure_compute_ri_purchase`, `cudly_gcp_computeengine_cud_purchase` `vcpu_count`): before executing a real purchase (`dry_run=false, confirm=true`), the server fetches live recommendations (failing closed on error or incomplete region/skipped results; unmatched items use `recommended=0`) and, when requested count exceeds recommended, requires typing `buy <requested> instead of <recommended>` via MCP form elicitation (SEP-2322 `InputRequests`). Clients without form elicitation refuse by default (pointing to CLI `--confirm-over-recommended` or web UI) unless the operator enables `CUDLY_MCP_ALLOW_COUNT_OVERRIDE_PARAM=1` and passes `count_override_confirmation`. Dry runs never look up recommendations or elicit. Savings Plan `hourly_commitment` and GCP CUD `memory_gb` remain deferred to a follow-up.
+
 - A purchase response can carry a `warning`. When an EC2 purchase succeeds but
   its idempotency tag cannot be written, the response reports success with a
   warning that it must not be repeated, and an identical second call is

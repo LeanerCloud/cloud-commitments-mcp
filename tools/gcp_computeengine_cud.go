@@ -21,7 +21,9 @@ const gcpComputeEngineCUDPurchaseDescription = "Purchase a GCP Compute Engine Co
 	"to validate your parameters before committing; a dry_run response never contacts GCP and never spends " +
 	"money. A CUD commits vCPUs and memory directly (not an instance count): vcpu_count is the number of vCPUs " +
 	"and memory_gb is the amount of memory to commit. There is no payment_option parameter: GCP Compute Engine " +
-	"CUDs are billed monthly over the term, with no upfront option."
+	"CUDs are billed monthly over the term, with no upfront option. " +
+	"Before a real purchase, the server checks live recommendations and requires interactive form elicitation " +
+	"(typing \"buy <requested> instead of <recommended>\") if vcpu_count exceeds the recommended quantity."
 
 // gcpPaymentOption is the only payment schedule GCP Compute Engine CUDs
 // offer, and the only value config.ValidPaymentOptionsByProvider["gcp"]

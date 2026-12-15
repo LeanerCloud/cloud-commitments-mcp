@@ -22,7 +22,9 @@ const awsRDSRIPurchaseDescription = "Purchase AWS RDS Reserved Instances. THIS S
 	"all-upfront, the dry run looks up the offering in AWS (read-only, needs credentials) and returns its total " +
 	"upfront as approved_upfront and approved_currency; the confirming call (dry_run=false, confirm=true) must " +
 	"pass both back unchanged, and is refused without them or when the offering's upfront has risen more than 5% " +
-	"above approved_upfront. No-upfront purchases take neither field, and their dry run never contacts AWS."
+	"above approved_upfront. No-upfront purchases take neither field, and their dry run never contacts AWS. " +
+	"Before a real purchase, the server checks live recommendations and requires interactive form elicitation " +
+	"(typing \"buy <requested> instead of <recommended>\") if count exceeds the recommended quantity."
 
 // rdsRIPurchaseArgs is the input schema for cudly_aws_rds_ri_purchase.
 // engine and az_config map onto common.DatabaseDetails, which

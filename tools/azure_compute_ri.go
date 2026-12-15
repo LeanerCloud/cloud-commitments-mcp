@@ -32,7 +32,9 @@ const azureComputeRIPurchaseDescription = "Purchase an Azure VM Reserved Instanc
 	"Reserved Instances support two billing plans: all-upfront and no-upfront (billed monthly, same total " +
 	"price as all-upfront -- Azure charges no premium for spreading payments). payment_option defaults to " +
 	"no-upfront when omitted. Azure has no partial-upfront billing plan, so that value is rejected with an " +
-	"explicit error rather than silently purchased under all-upfront or no-upfront instead."
+	"explicit error rather than silently purchased under all-upfront or no-upfront instead. " +
+	"Before a real purchase, the server checks live recommendations and requires interactive form elicitation " +
+	"(typing \"buy <requested> instead of <recommended>\") if count exceeds the recommended quantity."
 
 // azureComputeRIPurchaseArgs is the input schema for
 // cudly_azure_compute_ri_purchase. Unlike EC2, Azure's purchase body needs no
