@@ -191,7 +191,8 @@ func TestAWSEC2RIPurchaseHandleRealPurchaseResolvesEC2Client(t *testing.T) {
 	var gotService common.ServiceType
 	var gotRegion string
 	fp := &fakeProvider{
-		name: "aws",
+		name:      "aws",
+		recClient: ec2MatchingRecClient(),
 	}
 	tool := &awsEC2RIPurchaseTool{
 		createProvider: func(_ string, _ *provider.Config) (provider.Provider, error) {
@@ -232,7 +233,7 @@ func TestAWSEC2RIPurchaseCostJSON(t *testing.T) {
 			tool := &awsEC2RIPurchaseTool{
 				createProvider: func(_ string, _ *provider.Config) (provider.Provider, error) {
 					return &recordingProvider{
-						fakeProvider: &fakeProvider{name: "aws"}, client: fake,
+						fakeProvider: &fakeProvider{name: "aws", recClient: ec2MatchingRecClient()}, client: fake,
 						gotService: &gotService, gotRegion: &gotRegion,
 					}, nil
 				},
@@ -332,7 +333,7 @@ func TestAWSEC2RIPurchaseOfferingClassPassThrough(t *testing.T) {
 			var gotRegion string
 			tool := &awsEC2RIPurchaseTool{
 				createProvider: func(_ string, _ *provider.Config) (provider.Provider, error) {
-					return &recordingProvider{fakeProvider: &fakeProvider{name: "aws"}, client: fake, gotService: &gotService, gotRegion: &gotRegion}, nil
+					return &recordingProvider{fakeProvider: &fakeProvider{name: "aws", recClient: ec2MatchingRecClient()}, client: fake, gotService: &gotService, gotRegion: &gotRegion}, nil
 				},
 			}
 			args := validEC2Args()
@@ -424,7 +425,7 @@ func TestAWSEC2RIPurchaseAuditRecordCarriesOfferingClass(t *testing.T) {
 	var gotRegion string
 	tool := &awsEC2RIPurchaseTool{
 		createProvider: func(_ string, _ *provider.Config) (provider.Provider, error) {
-			return &recordingProvider{fakeProvider: &fakeProvider{name: "aws"}, client: fake, gotService: &gotService, gotRegion: &gotRegion}, nil
+			return &recordingProvider{fakeProvider: &fakeProvider{name: "aws", recClient: ec2MatchingRecClient()}, client: fake, gotService: &gotService, gotRegion: &gotRegion}, nil
 		},
 	}
 	args := validEC2Args()
@@ -441,4 +442,16 @@ func TestAWSEC2RIPurchaseAuditRecordCarriesOfferingClass(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal([]byte(lines[0]), &rec))
 	assert.Equal(t, "standard", rec.Raw["offering_class"])
+}
+
+func ec2MatchingRecClient() provider.RecommendationsClient {
+	recs := make([]common.Recommendation, 0, 3)
+	for _, pay := range []common.PaymentOption{"no-upfront", "partial-upfront", "all-upfront"} {
+		recs = append(recs, common.Recommendation{
+			Provider: common.ProviderAWS, Service: common.ServiceEC2, Region: "us-east-1",
+			ResourceType: "m5.large", Count: 3, Term: "3yr", PaymentOption: pay,
+			Details: &common.ComputeDetails{InstanceType: "m5.large", Platform: "Linux/UNIX", Tenancy: "default", Scope: "region"},
+		})
+	}
+	return &fakeRecommendationsClient{recs: recs}
 }

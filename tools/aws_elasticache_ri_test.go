@@ -131,10 +131,17 @@ func TestAWSElastiCacheRIPurchaseHandleRealPurchase(t *testing.T) {
 	tool := &awsElastiCacheRIPurchaseTool{
 		createProvider: func(_ string, _ *provider.Config) (provider.Provider, error) {
 			return &recordingProvider{
-				fakeProvider: &fakeProvider{name: "aws"},
-				client:       fake,
-				gotService:   &gotService,
-				gotRegion:    new(string),
+				fakeProvider: &fakeProvider{
+					name: "aws",
+					recClient: &fakeRecommendationsClient{recs: []common.Recommendation{{
+						Provider: common.ProviderAWS, Service: common.ServiceElastiCache, Region: "us-east-1",
+						ResourceType: "cache.r6g.large", Count: 3, Term: "1yr", PaymentOption: "no-upfront",
+						Details: &common.CacheDetails{Engine: "redis", NodeType: "cache.r6g.large"},
+					}}},
+				},
+				client:     fake,
+				gotService: &gotService,
+				gotRegion:  new(string),
 			}, nil
 		},
 	}

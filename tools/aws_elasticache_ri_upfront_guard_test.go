@@ -55,6 +55,18 @@ func (p elastiCacheFakeProvider) GetServiceClient(context.Context, common.Servic
 	return c, nil
 }
 
+func (p elastiCacheFakeProvider) GetRecommendationsClient(context.Context) (provider.RecommendationsClient, error) {
+	recs := make([]common.Recommendation, 0, 3)
+	for _, pay := range []common.PaymentOption{"no-upfront", "partial-upfront", "all-upfront"} {
+		recs = append(recs, common.Recommendation{
+			Provider: common.ProviderAWS, Service: common.ServiceElastiCache, Region: "us-east-1",
+			ResourceType: "cache.r6g.large", Count: 3, Term: "1yr", PaymentOption: pay,
+			Details: &common.CacheDetails{Engine: "redis", NodeType: "cache.r6g.large"},
+		})
+	}
+	return &fakeRecommendationsClient{recs: recs}, nil
+}
+
 // elastiCacheToolWithFake wires the tool to a real elasticache.Client over api.
 func elastiCacheToolWithFake(api *fakeElastiCacheAPI) *awsElastiCacheRIPurchaseTool {
 	return &awsElastiCacheRIPurchaseTool{createProvider: func(string, *provider.Config) (provider.Provider, error) {

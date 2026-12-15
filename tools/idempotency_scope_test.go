@@ -250,7 +250,7 @@ func azurePurchaseIdentity(t *testing.T, subscriptionID string) (token, cfgSubsc
 		createProvider: func(_ string, cfg *provider.Config) (provider.Provider, error) {
 			gotCfg = cfg
 			return &recordingProvider{
-				fakeProvider: &fakeProvider{name: "azure"},
+				fakeProvider: &fakeProvider{name: "azure", recClient: azureMatchingRecClient()},
 				client:       fake,
 				gotService:   new(common.ServiceType),
 				gotRegion:    new(string),
@@ -334,7 +334,7 @@ func TestAWSProfileCaseIsPreserved(t *testing.T) {
 			createProvider: func(_ string, cfg *provider.Config) (provider.Provider, error) {
 				gotCfg = cfg
 				return &recordingProvider{
-					fakeProvider: &fakeProvider{name: "aws"},
+					fakeProvider: &fakeProvider{name: "aws", recClient: ec2MatchingRecClient()},
 					client:       fake,
 					gotService:   new(common.ServiceType),
 					gotRegion:    new(string),

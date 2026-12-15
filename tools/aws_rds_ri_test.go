@@ -137,7 +137,7 @@ func TestAWSRDSRIPurchaseHandleRealPurchase(t *testing.T) {
 	tool := &awsRDSRIPurchaseTool{
 		createProvider: func(_ string, _ *provider.Config) (provider.Provider, error) {
 			return &recordingProvider{
-				fakeProvider: &fakeProvider{name: "aws"},
+				fakeProvider: &fakeProvider{name: "aws", recClient: rdsMatchingRecClient()},
 				client:       fake,
 				gotService:   &gotService,
 				gotRegion:    new(string),
@@ -172,4 +172,16 @@ func TestAWSRDSRIPurchaseDryRunPricerCallsThrough(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, c.calls)
 	require.NotNil(t, resp.ApprovedUpfront)
+}
+
+func rdsMatchingRecClient() provider.RecommendationsClient {
+	recs := make([]common.Recommendation, 0, 3)
+	for _, pay := range []common.PaymentOption{"no-upfront", "partial-upfront", "all-upfront"} {
+		recs = append(recs, common.Recommendation{
+			Provider: common.ProviderAWS, Service: common.ServiceRDS, Region: "us-east-1",
+			ResourceType: "db.r6g.large", Count: 2, Term: "3yr", PaymentOption: pay,
+			Details: &common.DatabaseDetails{Engine: "postgres", AZConfig: "multi-az", InstanceClass: "db.r6g.large"},
+		})
+	}
+	return &fakeRecommendationsClient{recs: recs}
 }

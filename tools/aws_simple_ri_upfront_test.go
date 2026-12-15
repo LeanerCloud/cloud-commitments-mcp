@@ -20,7 +20,7 @@ func simpleToolOver(ctor func() Registration, client provider.ServiceClient) (*s
 	tool.createProvider = func(string, *provider.Config) (provider.Provider, error) {
 		*resolved++
 		return &recordingProvider{
-			fakeProvider: &fakeProvider{name: "aws"}, client: client,
+			fakeProvider: &fakeProvider{name: "aws", recClient: simpleMatchingRecClient()}, client: client,
 			gotService: new(common.ServiceType), gotRegion: new(string),
 		}, nil
 	}

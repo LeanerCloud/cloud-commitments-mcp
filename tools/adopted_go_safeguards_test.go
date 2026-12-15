@@ -74,6 +74,20 @@ func (p rdsFakeProvider) GetServiceClient(_ context.Context, _ common.ServiceTyp
 	return c, nil
 }
 
+func (p rdsFakeProvider) GetRecommendationsClient(_ context.Context) (provider.RecommendationsClient, error) {
+	recs := make([]common.Recommendation, 0, 12)
+	for _, engine := range []string{"mysql", "postgres", "oracle-se2", "sqlserver-ee"} {
+		for _, pay := range []common.PaymentOption{"no-upfront", "partial-upfront", "all-upfront"} {
+			recs = append(recs, common.Recommendation{
+				Provider: common.ProviderAWS, Service: common.ServiceRDS, Region: "us-east-1",
+				ResourceType: "db.r6g.large", Count: 2, Term: "3yr", PaymentOption: pay,
+				Details: &common.DatabaseDetails{Engine: engine, AZConfig: "multi-az", InstanceClass: "db.r6g.large"},
+			})
+		}
+	}
+	return &fakeRecommendationsClient{recs: recs}, nil
+}
+
 func realRDSPurchaseArgs(engine string) rdsRIPurchaseArgs {
 	dryRun, confirm := false, true
 	a := validRDSArgs()

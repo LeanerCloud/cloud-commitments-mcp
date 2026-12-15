@@ -84,10 +84,16 @@ func adoptTool(a *adoptServer) *simpleAWSRIPurchaseTool {
 	var gotRegion string
 	tool.createProvider = func(_ string, cfg *provider.Config) (provider.Provider, error) {
 		return &recordingProvider{
-			fakeProvider: &fakeProvider{name: "aws"},
-			client:       awsprovider.NewOpenSearchClient(a.awsConfig(cfg.Region)),
-			gotService:   &gotService,
-			gotRegion:    &gotRegion,
+			fakeProvider: &fakeProvider{
+				name: "aws",
+				recClient: &fakeRecommendationsClient{recs: []common.Recommendation{{
+					Provider: common.ProviderAWS, Service: common.ServiceOpenSearch, Region: "us-east-1",
+					ResourceType: osWireInstanceType, Count: 3, Term: "1yr", PaymentOption: "all-upfront",
+				}}},
+			},
+			client:     awsprovider.NewOpenSearchClient(a.awsConfig(cfg.Region)),
+			gotService: &gotService,
+			gotRegion:  &gotRegion,
 		}, nil
 	}
 	return tool

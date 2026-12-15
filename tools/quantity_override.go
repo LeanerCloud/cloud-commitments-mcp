@@ -6,11 +6,13 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/LeanerCloud/cloud-commitments-go/pkg/common"
+	"github.com/LeanerCloud/cloud-commitments-go/pkg/provider"
 )
 
 // EnvAllowCountOverrideParam enables the count_override_confirmation tool
@@ -33,6 +35,81 @@ func parseBoolEnv(name string) bool {
 
 func allowCountOverrideParam() bool {
 	return parseBoolEnv(EnvAllowCountOverrideParam)
+}
+
+func sessionFromCall(req *mcp.CallToolRequest) *mcp.ServerSession {
+	if req == nil {
+		return nil
+	}
+	return req.Session
+}
+
+func memoizedProvider(
+	createProvider func(string, *provider.Config) (provider.Provider, error),
+	name string,
+	cfg *provider.Config,
+) func() (provider.Provider, error) {
+	var (
+		once sync.Once
+		prov provider.Provider
+		err  error
+	)
+	return func() (provider.Provider, error) {
+		once.Do(func() {
+			prov, err = createProvider(name, cfg)
+		})
+		return prov, err
+	}
+}
+
+func makeRecommendationLookup(
+	getProv func() (provider.Provider, error),
+	rec common.Recommendation,
+) LookupRecommendationsFunc {
+	return func(ctx context.Context) ([]common.Recommendation, *searchIncomplete, error) {
+		prov, err := getProv()
+		if err != nil {
+			return nil, nil, fmt.Errorf("create %s provider: %w", rec.Provider, err)
+		}
+		if prov == nil {
+			return nil, nil, fmt.Errorf("create %s provider: returned nil provider", rec.Provider)
+		}
+		recClient, err := prov.GetRecommendationsClient(ctx)
+		if err != nil {
+			return nil, nil, fmt.Errorf("get %s recommendations client: %w", rec.Provider, err)
+		}
+		if recClient == nil {
+			return nil, nil, fmt.Errorf("get %s recommendations client: returned nil client", rec.Provider)
+		}
+		searchArgs := searchRecommendationsArgs{
+			Region:        rec.Region,
+			PaymentOption: string(rec.PaymentOption),
+		}
+		return fetchSearchCombos(ctx, recClient, rec.Provider, rec.Service, string(rec.Term), searchArgs)
+	}
+}
+
+func wireCountPurchaseLookup(
+	req *PurchaseRequest,
+	callReq *mcp.CallToolRequest,
+	confirmation string,
+	createProvider func(string, *provider.Config) (provider.Provider, error),
+	cfg *provider.Config,
+) {
+	req.Session = sessionFromCall(callReq)
+	req.CountOverrideConfirmation = confirmation
+	getProv := memoizedProvider(createProvider, string(req.Recommendation.Provider), cfg)
+	req.ResolveClient = func(ctx context.Context) (provider.ServiceClient, error) {
+		prov, err := getProv()
+		if err != nil {
+			return nil, err
+		}
+		if prov == nil {
+			return nil, fmt.Errorf("create %s provider: returned nil provider", req.Recommendation.Provider)
+		}
+		return prov.GetServiceClient(ctx, req.Recommendation.Service, req.Region)
+	}
+	req.LookupRecommendations = makeRecommendationLookup(getProv, req.Recommendation)
 }
 
 func enforceQuantityOverrideGate(ctx context.Context, req PurchaseRequest, rec common.Recommendation) error {

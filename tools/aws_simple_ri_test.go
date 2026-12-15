@@ -194,7 +194,7 @@ func TestSimpleAWSRIPurchaseHandleRealPurchaseCallsCorrectService(t *testing.T) 
 			var gotService common.ServiceType
 			tool.createProvider = func(_ string, _ *provider.Config) (provider.Provider, error) {
 				return &recordingProvider{
-					fakeProvider: &fakeProvider{name: "aws"},
+					fakeProvider: &fakeProvider{name: "aws", recClient: simpleMatchingRecClient()},
 					client:       fake,
 					gotService:   &gotService,
 					gotRegion:    new(string),
@@ -269,4 +269,17 @@ func TestSimpleAWSRIPurchaseDryRunPricerCallsThrough(t *testing.T) {
 			require.NotNil(t, resp.ApprovedUpfront)
 		})
 	}
+}
+
+func simpleMatchingRecClient() provider.RecommendationsClient {
+	recs := make([]common.Recommendation, 0, 9)
+	for _, svc := range []common.ServiceType{common.ServiceOpenSearch, common.ServiceRedshift, common.ServiceMemoryDB} {
+		for _, pay := range []common.PaymentOption{"no-upfront", "partial-upfront", "all-upfront"} {
+			recs = append(recs, common.Recommendation{
+				Provider: common.ProviderAWS, Service: svc, Region: "us-east-1",
+				ResourceType: "r6g.large", Count: 3, Term: "1yr", PaymentOption: pay,
+			})
+		}
+	}
+	return &fakeRecommendationsClient{recs: recs}
 }

@@ -119,7 +119,7 @@ func ec2ToolOverFakeAPI(api ec2.API) (*awsEC2RIPurchaseTool, *int) {
 		createProvider: func(string, *provider.Config) (provider.Provider, error) {
 			*resolved++
 			return &recordingProvider{
-				fakeProvider: &fakeProvider{name: "aws"}, client: client,
+				fakeProvider: &fakeProvider{name: "aws", recClient: ec2MatchingRecClient()}, client: client,
 				gotService: new(common.ServiceType), gotRegion: new(string),
 			}, nil
 		},
@@ -281,7 +281,7 @@ func TestEC2UpfrontPurchaseCarriesApprovedFigure(t *testing.T) {
 	t.Parallel()
 	fake := &fakeServiceClient{purchaseResult: common.PurchaseResult{Success: true, CommitmentID: "ri-abc"}}
 	tool := &awsEC2RIPurchaseTool{createProvider: func(string, *provider.Config) (provider.Provider, error) {
-		return &recordingProvider{fakeProvider: &fakeProvider{name: "aws"}, client: fake, gotService: new(common.ServiceType), gotRegion: new(string)}, nil
+		return &recordingProvider{fakeProvider: &fakeProvider{name: "aws", recClient: ec2MatchingRecClient()}, client: fake, gotService: new(common.ServiceType), gotRegion: new(string)}, nil
 	}}
 	_, _, err := tool.handle(context.Background(), nil,
 		confirmed(upfrontEC2Args(PaymentOptionPartialUpfront, "carries"), floatPtr(1234.56), "USD"))

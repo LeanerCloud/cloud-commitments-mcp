@@ -40,19 +40,20 @@ type ec2RIPurchaseArgs struct {
 	DryRun  *bool `json:"dry_run,omitempty" jsonschema:"preview only, no purchase; defaults to true"`
 	Confirm *bool `json:"confirm,omitempty" jsonschema:"required (with dry_run=false) to execute a real purchase; defaults to false"`
 	// ApprovedUpfront is a pointer so an omitted figure is told apart from 0.
-	ApprovedUpfront  *float64 `json:"approved_upfront,omitempty" jsonschema:"partial-upfront and all-upfront only: copy approved_upfront (total USD upfront for count instances) from the dry run's response; required on the confirming call, which is refused if the offering's upfront exceeds it by more than 5%"`
-	Region           string   `json:"region" jsonschema:"AWS region, e.g. us-east-1"`
-	InstanceType     string   `json:"instance_type" jsonschema:"EC2 instance type, e.g. m5.large"`
-	PaymentOption    string   `json:"payment_option" jsonschema:"payment schedule"`
-	Platform         string   `json:"platform,omitempty" jsonschema:"RI product description (operating system); defaults to Linux/UNIX"`
-	Tenancy          string   `json:"tenancy,omitempty" jsonschema:"instance tenancy; defaults to default (shared)"`
-	Scope            string   `json:"scope,omitempty" jsonschema:"region or availability-zone; defaults to region"`
-	OfferingClass    string   `json:"offering_class,omitempty" jsonschema:"standard (locked, typically cheaper) or convertible (exchangeable); defaults to convertible"`
-	AWSProfile       string   `json:"aws_profile,omitempty" jsonschema:"AWS named profile override (~/.aws/config); default uses ambient credentials"`
-	IdempotencyNonce string   `json:"idempotency_nonce,omitempty" jsonschema:"optional; set to a fresh value to authorize a purchase that is otherwise identical to a previous one (e.g. buy 3 more RIs with the same parameters); leave empty (the default) so identical retries dedupe; after an outcome-unknown error the identical retry is refused until you check the provider, and only a fresh value authorizes a new purchase"`
-	ApprovedCurrency string   `json:"approved_currency,omitempty" jsonschema:"partial-upfront and all-upfront only: copy approved_currency from the dry run's response; required with approved_upfront on the confirming call"`
-	Count            int      `json:"count" jsonschema:"number of instances to reserve, must be > 0; real purchases are capped by the operator (CUDLY_MCP_MAX_COUNT)"`
-	TermYears        int      `json:"term_years" jsonschema:"commitment length in years"`
+	ApprovedUpfront           *float64 `json:"approved_upfront,omitempty" jsonschema:"partial-upfront and all-upfront only: copy approved_upfront (total USD upfront for count instances) from the dry run's response; required on the confirming call, which is refused if the offering's upfront exceeds it by more than 5%"`
+	Region                    string   `json:"region" jsonschema:"AWS region, e.g. us-east-1"`
+	InstanceType              string   `json:"instance_type" jsonschema:"EC2 instance type, e.g. m5.large"`
+	PaymentOption             string   `json:"payment_option" jsonschema:"payment schedule"`
+	Platform                  string   `json:"platform,omitempty" jsonschema:"RI product description (operating system); defaults to Linux/UNIX"`
+	Tenancy                   string   `json:"tenancy,omitempty" jsonschema:"instance tenancy; defaults to default (shared)"`
+	Scope                     string   `json:"scope,omitempty" jsonschema:"region or availability-zone; defaults to region"`
+	OfferingClass             string   `json:"offering_class,omitempty" jsonschema:"standard (locked, typically cheaper) or convertible (exchangeable); defaults to convertible"`
+	AWSProfile                string   `json:"aws_profile,omitempty" jsonschema:"AWS named profile override (~/.aws/config); default uses ambient credentials"`
+	IdempotencyNonce          string   `json:"idempotency_nonce,omitempty" jsonschema:"optional; set to a fresh value to authorize a purchase that is otherwise identical to a previous one (e.g. buy 3 more RIs with the same parameters); leave empty (the default) so identical retries dedupe; after an outcome-unknown error the identical retry is refused until you check the provider, and only a fresh value authorizes a new purchase"`
+	CountOverrideConfirmation string   `json:"count_override_confirmation,omitempty" jsonschema:"optional fallback phrase (buy <requested> instead of <recommended>) used only when the MCP client does not support form elicitation AND the operator has enabled CUDLY_MCP_ALLOW_COUNT_OVERRIDE_PARAM=1; ignored when elicitation is supported"`
+	ApprovedCurrency          string   `json:"approved_currency,omitempty" jsonschema:"partial-upfront and all-upfront only: copy approved_currency from the dry run's response; required with approved_upfront on the confirming call"`
+	Count                     int      `json:"count" jsonschema:"number of instances to reserve, must be > 0; real purchases are capped by the operator (CUDLY_MCP_MAX_COUNT)"`
+	TermYears                 int      `json:"term_years" jsonschema:"commitment length in years"`
 }
 
 type awsEC2RIPurchaseTool struct {
@@ -103,7 +104,7 @@ func (t *awsEC2RIPurchaseTool) Register(s *mcp.Server) error {
 	return nil
 }
 
-func (t *awsEC2RIPurchaseTool) handle(ctx context.Context, _ *mcp.CallToolRequest, args ec2RIPurchaseArgs) (*mcp.CallToolResult, PurchaseResponse, error) {
+func (t *awsEC2RIPurchaseTool) handle(ctx context.Context, callReq *mcp.CallToolRequest, args ec2RIPurchaseArgs) (*mcp.CallToolResult, PurchaseResponse, error) {
 	rec, region, dryRun, confirm, err := ec2RecommendationFromArgs(args)
 	if err != nil {
 		return nil, PurchaseResponse{}, err
@@ -122,11 +123,12 @@ func (t *awsEC2RIPurchaseTool) handle(ctx context.Context, _ *mcp.CallToolReques
 		Recommendation:  rec,
 		DryRun:          dryRun,
 		Confirm:         confirm,
-		ResolveClient:   t.resolveClient(args, region),
 		Nonce:           args.IdempotencyNonce,
 		OfferingClass:   string(offeringClass),
 		CredentialScope: requestCredentialScope(args.AWSProfile, dryRun, "AWS_PROFILE"),
 	}
+	cfg := &provider.Config{Name: string(common.ProviderAWS), AWSProfile: CredentialScope(args.AWSProfile), Region: region}
+	wireCountPurchaseLookup(&req, callReq, args.CountOverrideConfirmation, t.createProvider, cfg)
 	// A confirmed upfront purchase carries the dry run's figure into
 	// the recommendation so the provider's go#611 price guard runs.
 	err = applyApprovedUpfront(&req.Recommendation, args, !dryRun && confirm)

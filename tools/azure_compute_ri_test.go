@@ -231,7 +231,7 @@ func TestAzureComputeRIPurchaseHandleRealPurchaseNoUpfront(t *testing.T) {
 	tool := &azureComputeRIPurchaseTool{
 		createProvider: func(_ string, _ *provider.Config) (provider.Provider, error) {
 			return &recordingProvider{
-				fakeProvider: &fakeProvider{name: "azure"},
+				fakeProvider: &fakeProvider{name: "azure", recClient: azureMatchingRecClient()},
 				client:       fake,
 				gotService:   new(common.ServiceType),
 				gotRegion:    new(string),
@@ -258,7 +258,7 @@ func TestAzureComputeRIPurchaseHandleOmittedPaymentOptionDefaultsToNoUpfront(t *
 	tool := &azureComputeRIPurchaseTool{
 		createProvider: func(_ string, _ *provider.Config) (provider.Provider, error) {
 			return &recordingProvider{
-				fakeProvider: &fakeProvider{name: "azure"},
+				fakeProvider: &fakeProvider{name: "azure", recClient: azureMatchingRecClient()},
 				client:       fake,
 				gotService:   new(common.ServiceType),
 				gotRegion:    new(string),
@@ -301,7 +301,7 @@ func TestAzureComputeRIPurchaseHandleRealPurchase(t *testing.T) {
 	tool := &azureComputeRIPurchaseTool{
 		createProvider: func(_ string, _ *provider.Config) (provider.Provider, error) {
 			return &recordingProvider{
-				fakeProvider: &fakeProvider{name: "azure"},
+				fakeProvider: &fakeProvider{name: "azure", recClient: azureMatchingRecClient()},
 				client:       fake,
 				gotService:   &gotService,
 				gotRegion:    new(string),
@@ -317,4 +317,17 @@ func TestAzureComputeRIPurchaseHandleRealPurchase(t *testing.T) {
 	assert.True(t, resp.Success)
 	assert.Equal(t, common.ServiceCompute, gotService)
 	assert.Equal(t, common.PurchaseSourceMCP, fake.lastOpts.Source)
+}
+
+func azureMatchingRecClient() provider.RecommendationsClient {
+	return &fakeRecommendationsClient{recs: []common.Recommendation{
+		{
+			Provider: common.ProviderAzure, Service: common.ServiceCompute, Region: "eastus",
+			ResourceType: "Standard_D2s_v3", Count: 2, Term: "3yr", PaymentOption: "upfront",
+		},
+		{
+			Provider: common.ProviderAzure, Service: common.ServiceCompute, Region: "eastus",
+			ResourceType: "Standard_D2s_v3", Count: 2, Term: "3yr", PaymentOption: "monthly",
+		},
+	}}
 }

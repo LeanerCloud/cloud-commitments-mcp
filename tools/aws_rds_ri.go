@@ -34,17 +34,18 @@ type rdsRIPurchaseArgs struct {
 	DryRun  *bool `json:"dry_run,omitempty" jsonschema:"preview only, no purchase; defaults to true"`
 	Confirm *bool `json:"confirm,omitempty" jsonschema:"required (with dry_run=false) to execute a real purchase; defaults to false"`
 	// ApprovedUpfront is a pointer so an omitted figure is told apart from 0.
-	ApprovedUpfront  *float64 `json:"approved_upfront,omitempty" jsonschema:"partial-upfront and all-upfront only: copy approved_upfront (total USD upfront for count instances) from the dry run's response; required on the confirming call, which is refused if the offering's upfront exceeds it by more than 5%"`
-	ApprovedCurrency string   `json:"approved_currency,omitempty" jsonschema:"partial-upfront and all-upfront only: copy approved_currency from the dry run's response; required with approved_upfront on the confirming call"`
-	Region           string   `json:"region" jsonschema:"AWS region, e.g. us-east-1"`
-	InstanceClass    string   `json:"instance_class" jsonschema:"RDS DB instance class, e.g. db.r6g.large"`
-	PaymentOption    string   `json:"payment_option" jsonschema:"payment schedule"`
-	Engine           string   `json:"engine" jsonschema:"RDS database engine, e.g. mysql, postgres, mariadb, aurora-mysql, aurora-postgresql; Oracle and SQL Server are refused"`
-	AZConfig         string   `json:"az_config" jsonschema:"single-az or multi-az; must match the recommendation exactly (different price, no cross-coverage)"`
-	AWSProfile       string   `json:"aws_profile,omitempty" jsonschema:"AWS named profile override (~/.aws/config); default uses ambient credentials"`
-	IdempotencyNonce string   `json:"idempotency_nonce,omitempty" jsonschema:"optional; set to a fresh value to authorize a purchase that is otherwise identical to a previous one (e.g. buy 3 more RIs with the same parameters); leave empty (the default) so retries with identical parameters dedupe and never double-buy"`
-	Count            int      `json:"count" jsonschema:"number of instances to reserve, must be > 0; real purchases are capped by the operator (CUDLY_MCP_MAX_COUNT)"`
-	TermYears        int      `json:"term_years" jsonschema:"commitment length in years"`
+	ApprovedUpfront           *float64 `json:"approved_upfront,omitempty" jsonschema:"partial-upfront and all-upfront only: copy approved_upfront (total USD upfront for count instances) from the dry run's response; required on the confirming call, which is refused if the offering's upfront exceeds it by more than 5%"`
+	ApprovedCurrency          string   `json:"approved_currency,omitempty" jsonschema:"partial-upfront and all-upfront only: copy approved_currency from the dry run's response; required with approved_upfront on the confirming call"`
+	Region                    string   `json:"region" jsonschema:"AWS region, e.g. us-east-1"`
+	InstanceClass             string   `json:"instance_class" jsonschema:"RDS DB instance class, e.g. db.r6g.large"`
+	PaymentOption             string   `json:"payment_option" jsonschema:"payment schedule"`
+	Engine                    string   `json:"engine" jsonschema:"RDS database engine, e.g. mysql, postgres, mariadb, aurora-mysql, aurora-postgresql; Oracle and SQL Server are refused"`
+	AZConfig                  string   `json:"az_config" jsonschema:"single-az or multi-az; must match the recommendation exactly (different price, no cross-coverage)"`
+	AWSProfile                string   `json:"aws_profile,omitempty" jsonschema:"AWS named profile override (~/.aws/config); default uses ambient credentials"`
+	IdempotencyNonce          string   `json:"idempotency_nonce,omitempty" jsonschema:"optional; set to a fresh value to authorize a purchase that is otherwise identical to a previous one (e.g. buy 3 more RIs with the same parameters); leave empty (the default) so retries with identical parameters dedupe and never double-buy"`
+	CountOverrideConfirmation string   `json:"count_override_confirmation,omitempty" jsonschema:"optional fallback phrase (buy <requested> instead of <recommended>) used only when the MCP client does not support form elicitation AND the operator has enabled CUDLY_MCP_ALLOW_COUNT_OVERRIDE_PARAM=1; ignored when elicitation is supported"`
+	Count                     int      `json:"count" jsonschema:"number of instances to reserve, must be > 0; real purchases are capped by the operator (CUDLY_MCP_MAX_COUNT)"`
+	TermYears                 int      `json:"term_years" jsonschema:"commitment length in years"`
 }
 
 type awsRDSRIPurchaseTool struct {
@@ -93,22 +94,22 @@ func (t *awsRDSRIPurchaseTool) Register(s *mcp.Server) error {
 	return nil
 }
 
-func (t *awsRDSRIPurchaseTool) handle(ctx context.Context, _ *mcp.CallToolRequest, args rdsRIPurchaseArgs) (*mcp.CallToolResult, PurchaseResponse, error) {
+func (t *awsRDSRIPurchaseTool) handle(ctx context.Context, callReq *mcp.CallToolRequest, args rdsRIPurchaseArgs) (*mcp.CallToolResult, PurchaseResponse, error) {
 	rec, region, dryRun, confirm, err := rdsRecommendationFromArgs(args)
 	if err != nil {
 		return nil, PurchaseResponse{}, err
 	}
 
-	resolve := t.resolveClient(args, region)
 	req := PurchaseRequest{
 		Region:          region,
 		Recommendation:  rec,
 		DryRun:          dryRun,
 		Confirm:         confirm,
-		ResolveClient:   resolve,
 		Nonce:           args.IdempotencyNonce,
 		CredentialScope: requestCredentialScope(args.AWSProfile, dryRun, "AWS_PROFILE"),
 	}
+	cfg := &provider.Config{Name: string(common.ProviderAWS), AWSProfile: CredentialScope(args.AWSProfile), Region: region}
+	wireCountPurchaseLookup(&req, callReq, args.CountOverrideConfirmation, t.createProvider, cfg)
 	// A confirmed upfront purchase carries the dry run's figure into
 	// the recommendation so the provider's go#611 price guard runs.
 	err = applyApprovedFigures(&req.Recommendation, args.ApprovedUpfront, args.ApprovedCurrency, "RDS", !dryRun && confirm)
@@ -116,7 +117,7 @@ func (t *awsRDSRIPurchaseTool) handle(ctx context.Context, _ *mcp.CallToolReques
 		return nil, PurchaseResponse{}, err
 	}
 	quote, err := previewUpfrontQuote(ctx, &req, "RDS", func(ctx context.Context) (*common.OfferingDetails, error) {
-		client, resolveErr := resolve(ctx)
+		client, resolveErr := req.ResolveClient(ctx)
 		if resolveErr != nil {
 			return nil, fmt.Errorf("dry run: resolve the AWS RDS client to price the offering: %w", resolveErr)
 		}
