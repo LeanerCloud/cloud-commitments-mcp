@@ -46,7 +46,7 @@ func connectEC2OverrideServer(
 		recs = []common.Recommendation{{
 			Provider: common.ProviderAWS, Service: common.ServiceEC2, Region: "us-east-1",
 			ResourceType: "m5.large", Count: recommended, Term: "3yr", PaymentOption: "no-upfront",
-			Details: &common.ComputeDetails{Platform: "Linux/UNIX", Tenancy: "default", Scope: "region"},
+			Details: &common.ComputeDetails{Platform: "Linux/UNIX", Tenancy: "default", Scope: "Region"},
 		}}
 	}
 	tool := &awsEC2RIPurchaseTool{

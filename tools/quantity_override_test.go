@@ -24,20 +24,24 @@ func TestMatchRecommendedCountAcrossProvidersAndDimensions(t *testing.T) {
 			Details: &common.ComputeDetails{Platform: "Linux/UNIX", Tenancy: "default", Scope: "region"},
 		}
 		recs := []common.Recommendation{
-			// Matches (2)
-			{Provider: common.ProviderAWS, Service: common.ServiceEC2, Region: "us-east-1", ResourceType: "m5.large", Count: 2, Term: "3yr", PaymentOption: "no-upfront", Details: &common.ComputeDetails{Platform: "Linux/UNIX", Tenancy: "default", Scope: "region"}},
-			// Matches via ServiceCompute alias (3)
-			{Provider: common.ProviderAWS, Service: common.ServiceCompute, Region: "us-east-1", ResourceType: "m5.large", Count: 3, Term: "3yr", PaymentOption: "no-upfront", Details: &common.ComputeDetails{Platform: "Linux/UNIX", Tenancy: "default", Scope: "region"}},
+			// Matches real parser Scope ("Region") (2)
+			{Provider: common.ProviderAWS, Service: common.ServiceEC2, Region: "us-east-1", ResourceType: "m5.large", Count: 2, Term: "3yr", PaymentOption: "no-upfront", Details: &common.ComputeDetails{Platform: "Linux/UNIX", Tenancy: "default", Scope: "Region"}},
+			// Matches via ServiceCompute alias, legacy "shared" tenancy, and lowercase "region" scope (3)
+			{Provider: common.ProviderAWS, Service: common.ServiceCompute, Region: "us-east-1", ResourceType: "m5.large", Count: 3, Term: "3yr", PaymentOption: "no-upfront", Details: &common.ComputeDetails{Platform: "Linux/UNIX", Tenancy: "shared", Scope: "region"}},
 			// Platform mismatch
-			{Provider: common.ProviderAWS, Service: common.ServiceEC2, Region: "us-east-1", ResourceType: "m5.large", Count: 10, Term: "3yr", PaymentOption: "no-upfront", Details: &common.ComputeDetails{Platform: "Windows", Tenancy: "default", Scope: "region"}},
+			{Provider: common.ProviderAWS, Service: common.ServiceEC2, Region: "us-east-1", ResourceType: "m5.large", Count: 10, Term: "3yr", PaymentOption: "no-upfront", Details: &common.ComputeDetails{Platform: "Windows", Tenancy: "default", Scope: "Region"}},
 			// Tenancy mismatch
-			{Provider: common.ProviderAWS, Service: common.ServiceEC2, Region: "us-east-1", ResourceType: "m5.large", Count: 10, Term: "3yr", PaymentOption: "no-upfront", Details: &common.ComputeDetails{Platform: "Linux/UNIX", Tenancy: "dedicated", Scope: "region"}},
-			// Scope mismatch
-			{Provider: common.ProviderAWS, Service: common.ServiceEC2, Region: "us-east-1", ResourceType: "m5.large", Count: 10, Term: "3yr", PaymentOption: "no-upfront", Details: &common.ComputeDetails{Platform: "Linux/UNIX", Tenancy: "default", Scope: "availability-zone"}},
+			{Provider: common.ProviderAWS, Service: common.ServiceEC2, Region: "us-east-1", ResourceType: "m5.large", Count: 10, Term: "3yr", PaymentOption: "no-upfront", Details: &common.ComputeDetails{Platform: "Linux/UNIX", Tenancy: "dedicated", Scope: "Region"}},
+			// Scope mismatch ("Availability Zone" != "region")
+			{Provider: common.ProviderAWS, Service: common.ServiceEC2, Region: "us-east-1", ResourceType: "m5.large", Count: 10, Term: "3yr", PaymentOption: "no-upfront", Details: &common.ComputeDetails{Platform: "Linux/UNIX", Tenancy: "default", Scope: "Availability Zone"}},
 			// Missing details
 			{Provider: common.ProviderAWS, Service: common.ServiceEC2, Region: "us-east-1", ResourceType: "m5.large", Count: 10, Term: "3yr", PaymentOption: "no-upfront"},
 		}
 		assert.Equal(t, 5, matchRecommendedCount(target, recs))
+
+		azTarget := target
+		azTarget.Details = &common.ComputeDetails{Platform: "Linux/UNIX", Tenancy: "default", Scope: "availability-zone"}
+		assert.Equal(t, 10, matchRecommendedCount(azTarget, recs), "parser 'Availability Zone' must match MCP 'availability-zone'")
 	})
 
 	t.Run("rds normalizes Cost Explorer engine names and checks az_config", func(t *testing.T) {
@@ -195,7 +199,7 @@ func TestOptInFallbackParameterContract(t *testing.T) {
 			recs = []common.Recommendation{{
 				Provider: common.ProviderAWS, Service: common.ServiceEC2, Region: "us-east-1",
 				ResourceType: "m5.large", Count: recommended, Term: "3yr", PaymentOption: "no-upfront",
-				Details: &common.ComputeDetails{Platform: "Linux/UNIX", Tenancy: "default", Scope: "region"},
+				Details: &common.ComputeDetails{Platform: "Linux/UNIX", Tenancy: "default", Scope: "Region"},
 			}}
 		}
 		tool := &awsEC2RIPurchaseTool{

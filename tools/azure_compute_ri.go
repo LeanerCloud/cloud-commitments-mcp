@@ -151,8 +151,7 @@ func (t *azureComputeRIPurchaseTool) handle(ctx context.Context, callReq *mcp.Ca
 		Nonce:           args.IdempotencyNonce,
 		CredentialScope: azureRequestCredentialScope(args.AzureSubscriptionID, dryRun, "AZURE_SUBSCRIPTION_ID"),
 	}
-	cfg := &provider.Config{Name: string(common.ProviderAzure), AzureSubscriptionID: azureCredentialScope(args.AzureSubscriptionID), Region: region}
-	wireCountPurchaseLookup(&req, callReq, args.CountOverrideConfirmation, t.createProvider, cfg)
+	wireCountPurchase(&req, callReq, args.CountOverrideConfirmation, t.resolveClient(args, region), t.createProvider, t.providerConfig(args, region))
 	callRes, resp, err := ExecutePurchaseResult(ctx, req)
 	if err != nil {
 		return nil, PurchaseResponse{}, err
@@ -235,13 +234,10 @@ func azureComputeRecommendationFromArgs(args azureComputeRIPurchaseArgs) (rec co
 // an empty AzureSubscriptionID is how this config asks the provider factory to
 // resolve the subscription itself; ARM treats the ID case-insensitively, so
 // lower-casing it does not change which subscription is addressed.
+func (t *azureComputeRIPurchaseTool) providerConfig(args azureComputeRIPurchaseArgs, region string) *provider.Config {
+	return &provider.Config{Name: string(common.ProviderAzure), AzureSubscriptionID: azureCredentialScope(args.AzureSubscriptionID), Region: region}
+}
+
 func (t *azureComputeRIPurchaseTool) resolveClient(args azureComputeRIPurchaseArgs, region string) ResolveClientFunc {
-	return func(ctx context.Context) (provider.ServiceClient, error) {
-		cfg := &provider.Config{Name: string(common.ProviderAzure), AzureSubscriptionID: azureCredentialScope(args.AzureSubscriptionID), Region: region}
-		prov, err := t.createProvider(string(common.ProviderAzure), cfg)
-		if err != nil {
-			return nil, err
-		}
-		return prov.GetServiceClient(ctx, common.ServiceCompute, region)
-	}
+	return resolveServiceClient(t.createProvider, common.ProviderAzure, common.ServiceCompute, region, t.providerConfig(args, region))
 }

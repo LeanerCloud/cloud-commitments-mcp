@@ -25,6 +25,13 @@
           "format": "string"
         },
         {
+          "name": "CUDLY_MCP_ALLOW_COUNT_OVERRIDE_PARAM",
+          "description": "Set to 1 (or true) to enable the count_override_confirmation parameter fallback when an MCP client does not support form elicitation. Unset (the default) refuses over-recommended purchases on non-elicitation clients and directs the user to the CLI or web UI.",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string"
+        },
+        {
           "name": "CUDLY_MCP_MAX_COUNT",
           "description": "Positive integer. Per-call ceiling on count (RIs) and vcpu_count (GCP CUDs) for real purchases. Required for any real purchase: unset, empty or invalid refuses it. Bounds size, not dollars (see CUDLY_MCP_MAX_COMMITMENT_USD); not cumulative. See README 'Safety model'.",
           "isRequired": false,

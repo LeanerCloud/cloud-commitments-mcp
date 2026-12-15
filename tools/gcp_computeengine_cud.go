@@ -115,8 +115,7 @@ func (t *gcpComputeEngineCUDPurchaseTool) handle(ctx context.Context, callReq *m
 		Nonce:           args.IdempotencyNonce,
 		CredentialScope: requestCredentialScope(args.GCPProjectID, dryRun, gcpProjectEnvVar),
 	}
-	cfg := &provider.Config{Name: string(common.ProviderGCP), GCPProjectID: CredentialScope(args.GCPProjectID, gcpProjectEnvVar), Region: region}
-	wireCountPurchaseLookup(&req, callReq, args.CountOverrideConfirmation, t.createProvider, cfg)
+	wireCountPurchase(&req, callReq, args.CountOverrideConfirmation, t.resolveClient(args, region), t.createProvider, t.providerConfig(args, region))
 	callRes, resp, err := ExecutePurchaseResult(ctx, req)
 	if err != nil {
 		return nil, PurchaseResponse{}, err
@@ -186,13 +185,10 @@ func gcpComputeEngineRecommendationFromArgs(args gcpComputeEngineCUDPurchaseArgs
 // trimmed region returned by gcpComputeEngineRecommendationFromArgs -- not
 // args.Region -- so a real purchase never resolves the provider/service
 // client against a raw, un-trimmed value.
+func (t *gcpComputeEngineCUDPurchaseTool) providerConfig(args gcpComputeEngineCUDPurchaseArgs, region string) *provider.Config {
+	return &provider.Config{Name: string(common.ProviderGCP), GCPProjectID: CredentialScope(args.GCPProjectID, gcpProjectEnvVar), Region: region}
+}
+
 func (t *gcpComputeEngineCUDPurchaseTool) resolveClient(args gcpComputeEngineCUDPurchaseArgs, region string) ResolveClientFunc {
-	return func(ctx context.Context) (provider.ServiceClient, error) {
-		cfg := &provider.Config{Name: string(common.ProviderGCP), GCPProjectID: CredentialScope(args.GCPProjectID, gcpProjectEnvVar), Region: region}
-		prov, err := t.createProvider(string(common.ProviderGCP), cfg)
-		if err != nil {
-			return nil, err
-		}
-		return prov.GetServiceClient(ctx, common.ServiceCompute, region)
-	}
+	return resolveServiceClient(t.createProvider, common.ProviderGCP, common.ServiceCompute, region, t.providerConfig(args, region))
 }

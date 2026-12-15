@@ -450,7 +450,7 @@ func ec2MatchingRecClient() provider.RecommendationsClient {
 		recs = append(recs, common.Recommendation{
 			Provider: common.ProviderAWS, Service: common.ServiceEC2, Region: "us-east-1",
 			ResourceType: "m5.large", Count: 3, Term: "3yr", PaymentOption: pay,
-			Details: &common.ComputeDetails{InstanceType: "m5.large", Platform: "Linux/UNIX", Tenancy: "default", Scope: "region"},
+			Details: &common.ComputeDetails{InstanceType: "m5.large", Platform: "Linux/UNIX", Tenancy: "default", Scope: "Region"},
 		})
 	}
 	return &fakeRecommendationsClient{recs: recs}

@@ -6,7 +6,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -54,30 +53,32 @@ func inputResponsesFromCall(req *mcp.CallToolRequest) mcp.InputResponseMap {
 	return req.Params.InputResponses
 }
 
-func memoizedProvider(
+func resolveServiceClient(
 	createProvider func(string, *provider.Config) (provider.Provider, error),
-	name string,
+	provName common.ProviderType,
+	service common.ServiceType,
+	region string,
 	cfg *provider.Config,
-) func() (provider.Provider, error) {
-	var (
-		once sync.Once
-		prov provider.Provider
-		err  error
-	)
-	return func() (provider.Provider, error) {
-		once.Do(func() {
-			prov, err = createProvider(name, cfg)
-		})
-		return prov, err
+) ResolveClientFunc {
+	return func(ctx context.Context) (provider.ServiceClient, error) {
+		prov, err := createProvider(string(provName), cfg)
+		if err != nil {
+			return nil, err
+		}
+		if prov == nil {
+			return nil, fmt.Errorf("create %s provider: returned nil provider", provName)
+		}
+		return prov.GetServiceClient(ctx, service, region)
 	}
 }
 
 func makeRecommendationLookup(
-	getProv func() (provider.Provider, error),
+	createProvider func(string, *provider.Config) (provider.Provider, error),
+	cfg *provider.Config,
 	rec common.Recommendation,
 ) LookupRecommendationsFunc {
 	return func(ctx context.Context) ([]common.Recommendation, *searchIncomplete, error) {
-		prov, err := getProv()
+		prov, err := createProvider(string(rec.Provider), cfg)
 		if err != nil {
 			return nil, nil, fmt.Errorf("create %s provider: %w", rec.Provider, err)
 		}
@@ -99,28 +100,19 @@ func makeRecommendationLookup(
 	}
 }
 
-func wireCountPurchaseLookup(
+func wireCountPurchase(
 	req *PurchaseRequest,
 	callReq *mcp.CallToolRequest,
 	confirmation string,
+	resolve ResolveClientFunc,
 	createProvider func(string, *provider.Config) (provider.Provider, error),
 	cfg *provider.Config,
 ) {
 	req.Session = sessionFromCall(callReq)
 	req.InputResponses = inputResponsesFromCall(callReq)
 	req.CountOverrideConfirmation = confirmation
-	getProv := memoizedProvider(createProvider, string(req.Recommendation.Provider), cfg)
-	req.ResolveClient = func(ctx context.Context) (provider.ServiceClient, error) {
-		prov, err := getProv()
-		if err != nil {
-			return nil, err
-		}
-		if prov == nil {
-			return nil, fmt.Errorf("create %s provider: returned nil provider", req.Recommendation.Provider)
-		}
-		return prov.GetServiceClient(ctx, req.Recommendation.Service, req.Region)
-	}
-	req.LookupRecommendations = makeRecommendationLookup(getProv, req.Recommendation)
+	req.ResolveClient = resolve
+	req.LookupRecommendations = makeRecommendationLookup(createProvider, cfg, req.Recommendation)
 }
 
 func enforceQuantityOverrideGate(ctx context.Context, req PurchaseRequest, rec common.Recommendation) (*mcp.CallToolResult, error) {
@@ -336,8 +328,27 @@ func computeDetailsMatch(target, cand common.ServiceDetails) bool {
 		return false
 	}
 	return strings.EqualFold(strings.TrimSpace(t.Platform), strings.TrimSpace(c.Platform)) &&
-		strings.EqualFold(strings.TrimSpace(t.Tenancy), strings.TrimSpace(c.Tenancy)) &&
-		strings.EqualFold(strings.TrimSpace(t.Scope), strings.TrimSpace(c.Scope))
+		normalizeEC2Tenancy(t.Tenancy) == normalizeEC2Tenancy(c.Tenancy) &&
+		normalizeEC2Scope(t.Scope) == normalizeEC2Scope(c.Scope)
+}
+
+func normalizeEC2Tenancy(s string) string {
+	norm := strings.ToLower(strings.TrimSpace(s))
+	if norm == "shared" {
+		return "default"
+	}
+	return norm
+}
+
+func normalizeEC2Scope(s string) string {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "region":
+		return "region"
+	case "availability-zone", "availability zone":
+		return "availability-zone"
+	default:
+		return strings.ToLower(strings.TrimSpace(s))
+	}
 }
 
 func databaseDetailsMatch(target, cand common.ServiceDetails) bool {

@@ -169,8 +169,7 @@ func (t *simpleAWSRIPurchaseTool) handle(ctx context.Context, callReq *mcp.CallT
 		Nonce:           args.IdempotencyNonce,
 		CredentialScope: requestCredentialScope(args.AWSProfile, dryRun, "AWS_PROFILE"),
 	}
-	cfg := &provider.Config{Name: string(common.ProviderAWS), AWSProfile: CredentialScope(args.AWSProfile), Region: region}
-	wireCountPurchaseLookup(&req, callReq, args.CountOverrideConfirmation, t.createProvider, cfg)
+	wireCountPurchase(&req, callReq, args.CountOverrideConfirmation, t.resolveClient(args, region), t.createProvider, t.providerConfig(args, region))
 	// A confirmed upfront purchase carries the dry run's figure into
 	// the recommendation so the provider's go#611 price guard runs.
 	label := t.spec.displayName
@@ -251,13 +250,10 @@ func (t *simpleAWSRIPurchaseTool) recommendationFromArgs(args simpleAWSRIPurchas
 // trimmed region returned by recommendationFromArgs -- not args.Region --
 // so a real purchase never resolves the provider/service client against a
 // raw, un-trimmed value.
+func (t *simpleAWSRIPurchaseTool) providerConfig(args simpleAWSRIPurchaseArgs, region string) *provider.Config {
+	return &provider.Config{Name: string(common.ProviderAWS), AWSProfile: CredentialScope(args.AWSProfile), Region: region}
+}
+
 func (t *simpleAWSRIPurchaseTool) resolveClient(args simpleAWSRIPurchaseArgs, region string) ResolveClientFunc {
-	return func(ctx context.Context) (provider.ServiceClient, error) {
-		cfg := &provider.Config{Name: string(common.ProviderAWS), AWSProfile: CredentialScope(args.AWSProfile), Region: region}
-		prov, err := t.createProvider(string(common.ProviderAWS), cfg)
-		if err != nil {
-			return nil, err
-		}
-		return prov.GetServiceClient(ctx, t.spec.service, region)
-	}
+	return resolveServiceClient(t.createProvider, common.ProviderAWS, t.spec.service, region, t.providerConfig(args, region))
 }

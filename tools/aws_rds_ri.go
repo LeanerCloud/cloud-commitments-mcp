@@ -110,8 +110,7 @@ func (t *awsRDSRIPurchaseTool) handle(ctx context.Context, callReq *mcp.CallTool
 		Nonce:           args.IdempotencyNonce,
 		CredentialScope: requestCredentialScope(args.AWSProfile, dryRun, "AWS_PROFILE"),
 	}
-	cfg := &provider.Config{Name: string(common.ProviderAWS), AWSProfile: CredentialScope(args.AWSProfile), Region: region}
-	wireCountPurchaseLookup(&req, callReq, args.CountOverrideConfirmation, t.createProvider, cfg)
+	wireCountPurchase(&req, callReq, args.CountOverrideConfirmation, t.resolveClient(args, region), t.createProvider, t.providerConfig(args, region))
 	// A confirmed upfront purchase carries the dry run's figure into
 	// the recommendation so the provider's go#611 price guard runs.
 	err = applyApprovedFigures(&req.Recommendation, args.ApprovedUpfront, args.ApprovedCurrency, "RDS", !dryRun && confirm)
@@ -204,13 +203,10 @@ func rdsRecommendationFromArgs(args rdsRIPurchaseArgs) (rec common.Recommendatio
 // trimmed region returned by rdsRecommendationFromArgs -- not args.Region --
 // so a real purchase never resolves the provider/service client against a
 // raw, un-trimmed value.
+func (t *awsRDSRIPurchaseTool) providerConfig(args rdsRIPurchaseArgs, region string) *provider.Config {
+	return &provider.Config{Name: string(common.ProviderAWS), AWSProfile: CredentialScope(args.AWSProfile), Region: region}
+}
+
 func (t *awsRDSRIPurchaseTool) resolveClient(args rdsRIPurchaseArgs, region string) ResolveClientFunc {
-	return func(ctx context.Context) (provider.ServiceClient, error) {
-		cfg := &provider.Config{Name: string(common.ProviderAWS), AWSProfile: CredentialScope(args.AWSProfile), Region: region}
-		prov, err := t.createProvider(string(common.ProviderAWS), cfg)
-		if err != nil {
-			return nil, err
-		}
-		return prov.GetServiceClient(ctx, common.ServiceRDS, region)
-	}
+	return resolveServiceClient(t.createProvider, common.ProviderAWS, common.ServiceRDS, region, t.providerConfig(args, region))
 }
