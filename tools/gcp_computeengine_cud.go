@@ -44,15 +44,16 @@ const gcpProjectEnvVar = "CUDLY_GCP_PROJECT_ID"
 // pointer, unlike every AWS Details assertion) and hard-errors when
 // MemoryGB is absent or <= 0 rather than guessing a vCPU:memory ratio.
 type gcpComputeEngineCUDPurchaseArgs struct {
-	DryRun           *bool   `json:"dry_run,omitempty" jsonschema:"preview only, no purchase; defaults to true"`
-	Confirm          *bool   `json:"confirm,omitempty" jsonschema:"required (with dry_run=false) to execute a real purchase; defaults to false"`
-	Region           string  `json:"region" jsonschema:"GCP region, e.g. us-central1"`
-	MachineType      string  `json:"machine_type" jsonschema:"GCP machine type family for the commitment, e.g. n2-standard-4"`
-	GCPProjectID     string  `json:"gcp_project_id,omitempty" jsonschema:"GCP project ID to buy for. Optional for a dry_run preview; a real purchase (dry_run=false, confirm=true) needs it here or CUDLY_GCP_PROJECT_ID set in the server environment, and is refused otherwise"`
-	IdempotencyNonce string  `json:"idempotency_nonce,omitempty" jsonschema:"optional; set to a fresh value to authorize a purchase that is otherwise identical to a previous one (e.g. buy 3 more RIs with the same parameters); leave empty (the default) so retries with identical parameters dedupe and never double-buy"`
-	VCPUCount        int     `json:"vcpu_count" jsonschema:"number of vCPUs to commit, must be > 0; real purchases are capped by the operator (CUDLY_MCP_MAX_COUNT)"`
-	MemoryGB         float64 `json:"memory_gb" jsonschema:"amount of memory (GB) to commit, must be > 0; real purchases are capped by the operator (CUDLY_MCP_MAX_MEMORY_GB)"`
-	TermYears        int     `json:"term_years" jsonschema:"commitment length in years"`
+	DryRun                    *bool   `json:"dry_run,omitempty" jsonschema:"preview only, no purchase; defaults to true"`
+	Confirm                   *bool   `json:"confirm,omitempty" jsonschema:"required (with dry_run=false) to execute a real purchase; defaults to false"`
+	Region                    string  `json:"region" jsonschema:"GCP region, e.g. us-central1"`
+	MachineType               string  `json:"machine_type" jsonschema:"GCP machine type family for the commitment, e.g. n2-standard-4"`
+	GCPProjectID              string  `json:"gcp_project_id,omitempty" jsonschema:"GCP project ID to buy for. Optional for a dry_run preview; a real purchase (dry_run=false, confirm=true) needs it here or CUDLY_GCP_PROJECT_ID set in the server environment, and is refused otherwise"`
+	IdempotencyNonce          string  `json:"idempotency_nonce,omitempty" jsonschema:"optional; set to a fresh value to authorize a purchase that is otherwise identical to a previous one (e.g. buy 3 more RIs with the same parameters); leave empty (the default) so retries with identical parameters dedupe and never double-buy"`
+	CountOverrideConfirmation string  `json:"count_override_confirmation,omitempty" jsonschema:"optional fallback phrase (buy <requested> instead of <recommended>) used only when the MCP client does not support form elicitation AND the operator has enabled CUDLY_MCP_ALLOW_COUNT_OVERRIDE_PARAM=1; ignored when elicitation is supported"`
+	VCPUCount                 int     `json:"vcpu_count" jsonschema:"number of vCPUs to commit, must be > 0; real purchases are capped by the operator (CUDLY_MCP_MAX_COUNT)"`
+	MemoryGB                  float64 `json:"memory_gb" jsonschema:"amount of memory (GB) to commit, must be > 0; real purchases are capped by the operator (CUDLY_MCP_MAX_MEMORY_GB)"`
+	TermYears                 int     `json:"term_years" jsonschema:"commitment length in years"`
 }
 
 type gcpComputeEngineCUDPurchaseTool struct {
@@ -98,21 +99,23 @@ func (t *gcpComputeEngineCUDPurchaseTool) Register(s *mcp.Server) error {
 	return nil
 }
 
-func (t *gcpComputeEngineCUDPurchaseTool) handle(ctx context.Context, _ *mcp.CallToolRequest, args gcpComputeEngineCUDPurchaseArgs) (*mcp.CallToolResult, PurchaseResponse, error) {
+func (t *gcpComputeEngineCUDPurchaseTool) handle(ctx context.Context, callReq *mcp.CallToolRequest, args gcpComputeEngineCUDPurchaseArgs) (*mcp.CallToolResult, PurchaseResponse, error) {
 	rec, region, dryRun, confirm, err := gcpComputeEngineRecommendationFromArgs(args)
 	if err != nil {
 		return nil, PurchaseResponse{}, err
 	}
 
-	resp, err := ExecutePurchase(ctx, PurchaseRequest{
+	req := PurchaseRequest{
 		Region:          region,
 		Recommendation:  rec,
 		DryRun:          dryRun,
 		Confirm:         confirm,
-		ResolveClient:   t.resolveClient(args, region),
 		Nonce:           args.IdempotencyNonce,
 		CredentialScope: requestCredentialScope(args.GCPProjectID, dryRun, gcpProjectEnvVar),
-	})
+	}
+	cfg := &provider.Config{Name: string(common.ProviderGCP), GCPProjectID: CredentialScope(args.GCPProjectID, gcpProjectEnvVar), Region: region}
+	wireCountPurchaseLookup(&req, callReq, args.CountOverrideConfirmation, t.createProvider, cfg)
+	resp, err := ExecutePurchase(ctx, req)
 	if err != nil {
 		return nil, PurchaseResponse{}, err
 	}

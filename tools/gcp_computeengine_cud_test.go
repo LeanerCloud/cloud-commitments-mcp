@@ -139,7 +139,7 @@ func TestGCPComputeEngineCUDPurchaseHandleRealPurchase(t *testing.T) {
 	tool := &gcpComputeEngineCUDPurchaseTool{
 		createProvider: func(_ string, _ *provider.Config) (provider.Provider, error) {
 			return &recordingProvider{
-				fakeProvider: &fakeProvider{name: "gcp"},
+				fakeProvider: &fakeProvider{name: "gcp", recClient: gcpMatchingRecClient()},
 				client:       fake,
 				gotService:   &gotService,
 				gotRegion:    new(string),
@@ -208,7 +208,7 @@ func TestGCPComputeEngineCUDAmbientAndExplicitProjectDedupe(t *testing.T) {
 			createProvider: func(_ string, cfg *provider.Config) (provider.Provider, error) {
 				gotProject = cfg.GCPProjectID
 				return &recordingProvider{
-					fakeProvider: &fakeProvider{name: "gcp"},
+					fakeProvider: &fakeProvider{name: "gcp", recClient: gcpMatchingRecClient()},
 					client:       fake,
 					gotService:   new(common.ServiceType),
 					gotRegion:    new(string),
@@ -232,4 +232,11 @@ func TestGCPComputeEngineCUDAmbientAndExplicitProjectDedupe(t *testing.T) {
 	require.NotEmpty(t, explicit.lastOpts.IdempotencyToken)
 	assert.Equal(t, explicit.lastOpts.IdempotencyToken, ambient.lastOpts.IdempotencyToken,
 		"explicit and ambient resolution of the same project must derive one token")
+}
+
+func gcpMatchingRecClient() provider.RecommendationsClient {
+	return &fakeRecommendationsClient{recs: []common.Recommendation{{
+		Provider: common.ProviderGCP, Service: common.ServiceCompute, Region: "us-central1",
+		ResourceType: "n2-standard-4", Count: 4, Term: "1yr", PaymentOption: "monthly",
+	}}}
 }

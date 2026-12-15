@@ -120,7 +120,30 @@ func (c *pricedComputeEngineClient) GetOfferingDetails(_ context.Context, _ comm
 }
 
 func (p *fakeGCPProvider) GetRecommendationsClient(_ context.Context) (provider.RecommendationsClient, error) {
-	return nil, errors.New("fakeGCPProvider: GetRecommendationsClient not implemented")
+	return &fakeGCPRecommendationsClient{}, nil
+}
+
+type fakeGCPRecommendationsClient struct{}
+
+func (f *fakeGCPRecommendationsClient) GetRecommendations(_ context.Context, _ *common.RecommendationParams) ([]common.Recommendation, error) {
+	return []common.Recommendation{{
+		Provider:       common.ProviderGCP,
+		Service:        common.ServiceCompute,
+		Region:         "us-central1",
+		ResourceType:   "n2-standard-4",
+		Count:          4,
+		CommitmentType: common.CommitmentCUD,
+		Term:           "1yr",
+		PaymentOption:  "monthly",
+	}}, nil
+}
+
+func (f *fakeGCPRecommendationsClient) GetRecommendationsForService(_ context.Context, _ common.ServiceType) ([]common.Recommendation, error) {
+	return nil, nil
+}
+
+func (f *fakeGCPRecommendationsClient) GetAllRecommendations(_ context.Context) ([]common.Recommendation, error) {
+	return nil, nil
 }
 
 // connectFakeGCP registers the fake gcp provider and returns a connected

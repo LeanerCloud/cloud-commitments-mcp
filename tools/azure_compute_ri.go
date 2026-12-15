@@ -39,15 +39,16 @@ const azureComputeRIPurchaseDescription = "Purchase an Azure VM Reserved Instanc
 // Recommendation.Details -- providers/azure/services/compute/client.go's
 // buildReservationBody only reads Region/ResourceType/Count/Term/PaymentOption.
 type azureComputeRIPurchaseArgs struct {
-	DryRun              *bool  `json:"dry_run,omitempty" jsonschema:"preview only, no purchase; defaults to true"`
-	Confirm             *bool  `json:"confirm,omitempty" jsonschema:"required (with dry_run=false) to execute a real purchase; defaults to false"`
-	Region              string `json:"region" jsonschema:"Azure region, e.g. eastus"`
-	VMSize              string `json:"vm_size" jsonschema:"Azure VM size (SKU), e.g. Standard_D2s_v3"`
-	PaymentOption       string `json:"payment_option,omitempty" jsonschema:"payment schedule; Azure honors all-upfront and no-upfront (monthly, same total price); no partial-upfront; defaults to no-upfront"`
-	AzureSubscriptionID string `json:"azure_subscription_id,omitempty" jsonschema:"Azure subscription ID override; default uses AZURE_SUBSCRIPTION_ID"`
-	IdempotencyNonce    string `json:"idempotency_nonce,omitempty" jsonschema:"optional; set to a fresh value to authorize a purchase that is otherwise identical to a previous one (e.g. buy 3 more RIs with the same parameters); leave empty (the default) so identical retries dedupe; after an outcome-unknown error the identical retry is refused until you check the provider, and only a fresh value authorizes a new purchase"`
-	Count               int    `json:"count" jsonschema:"number of VM instances to reserve, must be > 0; real purchases are capped by the operator (CUDLY_MCP_MAX_COUNT)"`
-	TermYears           int    `json:"term_years" jsonschema:"commitment length in years"`
+	DryRun                    *bool  `json:"dry_run,omitempty" jsonschema:"preview only, no purchase; defaults to true"`
+	Confirm                   *bool  `json:"confirm,omitempty" jsonschema:"required (with dry_run=false) to execute a real purchase; defaults to false"`
+	Region                    string `json:"region" jsonschema:"Azure region, e.g. eastus"`
+	VMSize                    string `json:"vm_size" jsonschema:"Azure VM size (SKU), e.g. Standard_D2s_v3"`
+	PaymentOption             string `json:"payment_option,omitempty" jsonschema:"payment schedule; Azure honors all-upfront and no-upfront (monthly, same total price); no partial-upfront; defaults to no-upfront"`
+	AzureSubscriptionID       string `json:"azure_subscription_id,omitempty" jsonschema:"Azure subscription ID override; default uses AZURE_SUBSCRIPTION_ID"`
+	IdempotencyNonce          string `json:"idempotency_nonce,omitempty" jsonschema:"optional; set to a fresh value to authorize a purchase that is otherwise identical to a previous one (e.g. buy 3 more RIs with the same parameters); leave empty (the default) so identical retries dedupe; after an outcome-unknown error the identical retry is refused until you check the provider, and only a fresh value authorizes a new purchase"`
+	CountOverrideConfirmation string `json:"count_override_confirmation,omitempty" jsonschema:"optional fallback phrase (buy <requested> instead of <recommended>) used only when the MCP client does not support form elicitation AND the operator has enabled CUDLY_MCP_ALLOW_COUNT_OVERRIDE_PARAM=1; ignored when elicitation is supported"`
+	Count                     int    `json:"count" jsonschema:"number of VM instances to reserve, must be > 0; real purchases are capped by the operator (CUDLY_MCP_MAX_COUNT)"`
+	TermYears                 int    `json:"term_years" jsonschema:"commitment length in years"`
 }
 
 type azureComputeRIPurchaseTool struct {
@@ -134,21 +135,23 @@ func azureRequestCredentialScope(explicit string, dryRun bool, envVars ...string
 	return strings.ToLower(requestCredentialScope(explicit, dryRun, envVars...))
 }
 
-func (t *azureComputeRIPurchaseTool) handle(ctx context.Context, _ *mcp.CallToolRequest, args azureComputeRIPurchaseArgs) (*mcp.CallToolResult, PurchaseResponse, error) {
+func (t *azureComputeRIPurchaseTool) handle(ctx context.Context, callReq *mcp.CallToolRequest, args azureComputeRIPurchaseArgs) (*mcp.CallToolResult, PurchaseResponse, error) {
 	rec, region, dryRun, confirm, err := azureComputeRecommendationFromArgs(args)
 	if err != nil {
 		return nil, PurchaseResponse{}, err
 	}
 
-	resp, err := ExecutePurchase(ctx, PurchaseRequest{
+	req := PurchaseRequest{
 		Region:          region,
 		Recommendation:  rec,
 		DryRun:          dryRun,
 		Confirm:         confirm,
-		ResolveClient:   t.resolveClient(args, region),
 		Nonce:           args.IdempotencyNonce,
 		CredentialScope: azureRequestCredentialScope(args.AzureSubscriptionID, dryRun, "AZURE_SUBSCRIPTION_ID"),
-	})
+	}
+	cfg := &provider.Config{Name: string(common.ProviderAzure), AzureSubscriptionID: azureCredentialScope(args.AzureSubscriptionID), Region: region}
+	wireCountPurchaseLookup(&req, callReq, args.CountOverrideConfirmation, t.createProvider, cfg)
+	resp, err := ExecutePurchase(ctx, req)
 	if err != nil {
 		return nil, PurchaseResponse{}, err
 	}
