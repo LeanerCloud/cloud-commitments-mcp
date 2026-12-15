@@ -5,10 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/LeanerCloud/cloud-commitments-go/pkg/common"
 	"github.com/LeanerCloud/cloud-commitments-go/pkg/provider"
@@ -45,8 +46,7 @@ const EnvEnableRealPurchases = "CUDLY_MCP_ENABLE_REAL_PURCHASES"
 // any other value disables them -- there is no default-on value, matching
 // the owner-decided default-off gate design.
 func realPurchasesEnabled() bool {
-	v := strings.ToLower(strings.TrimSpace(os.Getenv(EnvEnableRealPurchases)))
-	return v == "1" || v == "true"
+	return parseBoolEnv(EnvEnableRealPurchases)
 }
 
 // decidePurchaseMode applies the safety rail from the design doc (§7): a
@@ -78,8 +78,14 @@ type ResolveClientFunc func(ctx context.Context) (provider.ServiceClient, error)
 // per-service tool handler builds one after validating its own typed
 // parameters and constructing the common.Recommendation.
 type PurchaseRequest struct {
-	ResolveClient ResolveClientFunc
-	Region        string
+	ResolveClient         ResolveClientFunc
+	LookupRecommendations LookupRecommendationsFunc
+	Session               *mcp.ServerSession
+	Region                string
+	// CountOverrideConfirmation is the opt-in fallback phrase used only when
+	// the client does not support form elicitation and
+	// EnvAllowCountOverrideParam is enabled.
+	CountOverrideConfirmation string
 
 	// Nonce is optional. When non-empty, this call is treated as a
 	// DISTINCT purchase from an otherwise-identical one (authorizes a
@@ -384,6 +390,9 @@ func preflightRealPurchase(ctx context.Context, req PurchaseRequest, rec common.
 	usd, err := enforceUSDCap(ctx, client, rec, req.OfferingClass, limits.usd)
 	if err != nil {
 		return nil, nil, err
+	}
+	if gateErr := enforceQuantityOverrideGate(ctx, req, rec); gateErr != nil {
+		return nil, nil, gateErr
 	}
 	reservation, err := reserveBudget(usd, limits.budget)
 	if err != nil {
