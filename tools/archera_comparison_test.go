@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"net/http"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -23,23 +24,25 @@ import (
 )
 
 const (
-	testArcheraKey  = "test-archera-key-0000"
-	testArcheraOrg  = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-	testArcheraPlan = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
-	wirePath        = "testdata/archera_comparison_wire.json"
-	goldenPath      = "testdata/archera_comparison_golden.json"
+	testArcheraKey      = "test-archera-key-0000"
+	testArcheraOrg      = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	testArcheraPlan     = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	wirePath            = "testdata/archera_comparison_wire.json"
+	goldenPath          = "testdata/archera_comparison_golden.json"
+	testArcheraPlanWire = `{"id":"` + testArcheraPlan + `","status":"completed","is_calculating":false,"fee_hourly":1.5,"savings_hourly":10.25,"commitment_coverage":0.8,"monthly_savings":7300}`
 )
 
 // recordingTransport serves recorded Archera responses and records every
 // request, so tests assert the fixed origin and credential placement without
 // any network access.
 type recordingTransport struct {
-	respond func(*http.Request) (*http.Response, error)
-	header  http.Header
-	reqs    []*http.Request
-	body    []byte
-	status  int
-	mu      sync.Mutex
+	respond  func(*http.Request) (*http.Response, error)
+	header   http.Header
+	reqs     []*http.Request
+	body     []byte
+	planBody []byte
+	status   int
+	mu       sync.Mutex
 }
 
 func (rt *recordingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -53,9 +56,13 @@ func (rt *recordingTransport) RoundTrip(r *http.Request) (*http.Response, error)
 	if h == nil {
 		h = http.Header{}
 	}
+	body := rt.body
+	if rt.planBody != nil && r.URL != nil && strings.HasSuffix(r.URL.Path, "/commitment-plans/"+testArcheraPlan) {
+		body = rt.planBody
+	}
 	return &http.Response{
 		StatusCode: rt.status, Header: h, Request: r,
-		Body: io.NopCloser(bytes.NewReader(rt.body)),
+		Body: io.NopCloser(bytes.NewReader(body)),
 	}, nil
 }
 
@@ -80,7 +87,7 @@ func readWire(t *testing.T) []byte {
 }
 
 func okTransport(body []byte) *recordingTransport {
-	return &recordingTransport{status: 200, body: body}
+	return &recordingTransport{status: 200, body: body, planBody: []byte(testArcheraPlanWire)}
 }
 
 // callArchera drives the real tool over the MCP protocol with an in-memory
@@ -157,7 +164,7 @@ func TestArcheraComparisonGolden(t *testing.T) {
 	require.NoError(t, err)
 	got := structured(t, res)
 
-	require.Equal(t, 1, rt.count())
+	require.Equal(t, 2, rt.count())
 	r := rt.reqs[0]
 	assert.Equal(t, http.MethodGet, r.Method)
 	assert.Equal(t, "https", r.URL.Scheme)
@@ -165,6 +172,15 @@ func TestArcheraComparisonGolden(t *testing.T) {
 	assert.Equal(t, "/v1/org/"+testArcheraOrg+"/commitment-plans/"+testArcheraPlan+"/comparison", r.URL.Path)
 	assert.Empty(t, r.URL.RawQuery)
 	assert.Equal(t, testArcheraKey, r.Header.Get("x-api-key"))
+
+	planReq := rt.reqs[1]
+	assert.Equal(t, http.MethodGet, planReq.Method)
+	assert.Equal(t, "https", planReq.URL.Scheme)
+	assert.Equal(t, "api.archera.ai", planReq.URL.Host)
+	assert.Equal(t, "/v1/org/"+testArcheraOrg+"/commitment-plans/"+testArcheraPlan, planReq.URL.Path)
+	assert.Empty(t, planReq.URL.RawQuery)
+	assert.Equal(t, testArcheraKey, planReq.Header.Get("x-api-key"))
+	assert.Equal(t, false, got["is_calculating"])
 
 	fetched, ok := got["fetched_at"].(string)
 	require.True(t, ok)
@@ -227,7 +243,7 @@ func TestArcheraComparisonSendsFilters(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.False(t, res.IsError, resultText(res))
-	require.Equal(t, 1, rt.count())
+	require.Equal(t, 2, rt.count())
 	q := rt.reqs[0].URL.Query()
 	assert.Equal(t, []string{li}, q["line_item_ids"])
 	assert.Equal(t, []string{"one_year", "three_year"}, q["contract_terms"])
@@ -469,4 +485,87 @@ func TestArcheraComparisonTrimsEnvKey(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, res.IsError, resultText(res))
 	assert.Equal(t, testArcheraKey, rt.reqs[0].Header.Get("x-api-key"))
+}
+
+func TestArcheraComparisonIsCalculatingAndPlanErrors(t *testing.T) {
+	setArcheraEnv(t)
+	planTrue := strings.Replace(testArcheraPlanWire, `"is_calculating":false`, `"is_calculating":true`, 1)
+	rt := &recordingTransport{status: 200, body: readWire(t), planBody: []byte(planTrue)}
+	res, _, err := callArchera(t, rt, nil)
+	require.NoError(t, err)
+	got := structured(t, res)
+	assert.Equal(t, true, got["is_calculating"])
+
+	cases := map[string]struct {
+		err    error
+		retry  string
+		body   string
+		status int
+	}{
+		"http 429":           {status: http.StatusTooManyRequests, retry: "45", body: `{"message":"` + testArcheraKey + `"}`},
+		"http 500":           {status: http.StatusInternalServerError, body: `{"message":"internal ` + testArcheraKey + `"}`},
+		"transport key echo": {err: fmt.Errorf("dial failed with %s", testArcheraKey)},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			errRT := &recordingTransport{respond: func(r *http.Request) (*http.Response, error) {
+				if strings.HasSuffix(r.URL.Path, "/comparison") {
+					return okTransport(readWire(t)).RoundTrip(r)
+				}
+				if tc.err != nil {
+					return nil, tc.err
+				}
+				hdr := http.Header{}
+				if tc.retry != "" {
+					hdr.Set("Retry-After", tc.retry)
+				}
+				return &http.Response{
+					StatusCode: tc.status,
+					Header:     hdr,
+					Request:    r,
+					Body:       io.NopCloser(strings.NewReader(tc.body)),
+				}, nil
+			}}
+			res, protocol, err := callArchera(t, errRT, nil)
+			require.NoError(t, err)
+			require.True(t, res.IsError)
+			assert.Empty(t, res.StructuredContent)
+			assert.NotContains(t, resultText(res), testArcheraKey)
+			assert.NotContains(t, protocol, testArcheraKey)
+		})
+	}
+}
+
+func TestArcheraComparisonWithholdsKeyInBody(t *testing.T) {
+	cases := map[string]string{
+		"plain":        "offer-" + testArcheraKey,
+		"zwsp split":   strings.Join(strings.Split(testArcheraKey, ""), "\u200b"),
+		"json escaped": "abc<def&ghi>jkl",
+	}
+	for name, offerID := range cases {
+		t.Run(name, func(t *testing.T) {
+			setArcheraEnv(t)
+			key := testArcheraKey
+			if name == "json escaped" {
+				key = "abc<def&ghi>jkl"
+				t.Setenv(EnvArcheraAPIKey, key)
+			}
+			var w map[string]any
+			require.NoError(t, json.Unmarshal(readWire(t), &w))
+			entryOf(w)["offer_id"] = offerID
+			body, err := json.Marshal(w)
+			require.NoError(t, err)
+			res, protocol, err := callArchera(t, okTransport(body), nil)
+			require.NoError(t, err)
+			require.True(t, res.IsError)
+			assert.Empty(t, res.StructuredContent)
+			assert.Equal(t, "archera comparison output cannot be safely displayed", resultText(res))
+			assert.NotContains(t, protocol, key)
+		})
+	}
+}
+
+func TestArcheraComparisonAliasesPkgInsuranceDTO(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, reflect.TypeFor[insurance.ComparisonDTO](), reflect.TypeFor[archeraComparisonDTO]())
 }

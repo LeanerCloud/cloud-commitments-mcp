@@ -205,6 +205,9 @@ func archeraRecQuoteResultFrom(q *insurance.RecommendationQuote, key string) (ar
 // encoded form alone.
 func archeraJSONHasKey(encoded []byte, key string) bool {
 	want := archeraSkeleton(key)
+	if want == "" {
+		return false
+	}
 	if strings.Contains(archeraSkeleton(string(encoded)), want) {
 		return true
 	}
@@ -212,10 +215,19 @@ func archeraJSONHasKey(encoded []byte, key string) bool {
 	if json.Unmarshal(encoded, &decoded) != nil {
 		return true
 	}
+	for _, t := range collectJSONStrings(decoded) {
+		if strings.Contains(archeraSkeleton(t), want) {
+			return true
+		}
+	}
+	return false
+}
+
+func collectJSONStrings(v any) []string {
 	var texts []string
-	var walk func(v any)
-	walk = func(v any) {
-		switch x := v.(type) {
+	var walk func(any)
+	walk = func(node any) {
+		switch x := node.(type) {
 		case string:
 			texts = append(texts, x)
 		case []any:
@@ -229,13 +241,8 @@ func archeraJSONHasKey(encoded []byte, key string) bool {
 			}
 		}
 	}
-	walk(decoded)
-	for _, t := range texts {
-		if strings.Contains(archeraSkeleton(t), want) {
-			return true
-		}
-	}
-	return false
+	walk(v)
+	return texts
 }
 
 func (t *archeraRecQuoteTool) handle(ctx context.Context, _ *mcp.CallToolRequest, args archeraRecQuoteArgs) (*mcp.CallToolResult, archeraRecQuoteResult, error) {

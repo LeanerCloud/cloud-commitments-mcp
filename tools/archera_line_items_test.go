@@ -37,7 +37,7 @@ func listingWire(t *testing.T, number int) string {
 func listingTransport(t *testing.T, total int, edit func(*http.Response, *http.Request)) *recordingTransport {
 	t.Helper()
 	return &recordingTransport{respond: func(r *http.Request) (*http.Response, error) {
-		if strings.HasSuffix(r.URL.Path, "/comparison") {
+		if strings.HasSuffix(r.URL.Path, "/comparison") || strings.HasSuffix(r.URL.Path, "/commitment-plans/"+testArcheraPlan) {
 			return okTransport(readWire(t)).RoundTrip(r)
 		}
 		assert.Equal(t, http.MethodGet, r.Method)
@@ -139,7 +139,7 @@ func TestArcheraLineItemsWindowsAndIDReuse(t *testing.T) {
 				comparison, _, err := callArchera(t, rt, map[string]any{"line_item_ids": []string{row["line_item_id"].(string)}})
 				require.NoError(t, err)
 				require.False(t, comparison.IsError, resultText(comparison))
-				require.Equal(t, 3, rt.count())
+				require.Equal(t, 4, rt.count())
 				assert.Equal(t, []string{row["line_item_id"].(string)}, rt.reqs[2].URL.Query()["line_item_ids"])
 			}
 		})

@@ -13,6 +13,7 @@
  },
  "delta_basis_note": "Hypothetical deltas compare against the current plan, not against on-demand.",
  "fetched_at": "FETCHED_AT",
+ "is_calculating": false,
  "hypotheticals": [
   {
    "contract_term": "one_year",

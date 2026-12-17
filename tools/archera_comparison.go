@@ -149,7 +149,11 @@ func (t *archeraComparisonTool) handle(ctx context.Context, _ *mcp.CallToolReque
 	if err != nil {
 		return nil, archeraComparisonDTO{}, archeraError(err, key)
 	}
-	dto, err := buildArcheraComparison(cmp)
+	plan, err := client.Plan(ctx, planID)
+	if err != nil {
+		return nil, archeraComparisonDTO{}, archeraError(err, key)
+	}
+	dto, err := insurance.BuildComparisonWithPlan(cmp, plan)
 	if err != nil {
 		return nil, archeraComparisonDTO{}, err
 	}
@@ -159,6 +163,9 @@ func (t *archeraComparisonTool) handle(ctx context.Context, _ *mcp.CallToolReque
 	}
 	if err := archeraCheckSize(len(b)); err != nil {
 		return nil, archeraComparisonDTO{}, err
+	}
+	if archeraJSONHasKey(b, key) {
+		return nil, archeraComparisonDTO{}, errors.New("archera comparison output cannot be safely displayed")
 	}
 	return nil, *dto, nil
 }

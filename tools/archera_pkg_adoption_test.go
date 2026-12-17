@@ -46,7 +46,11 @@ func TestArcheraComparisonSelectedAmountContract(t *testing.T) {
 				result, protocol, err := callArchera(t, transport, nil)
 				require.NoError(t, err)
 				require.NotNil(t, result)
-				assert.Equal(t, 1, transport.count())
+				wantReqs := 2
+				if tc.invalid {
+					wantReqs = 1
+				}
+				assert.Equal(t, wantReqs, transport.count())
 				assert.NotContains(t, protocol, testArcheraKey)
 				if tc.invalid {
 					require.True(t, result.IsError, "invalid selected_amount must be refused")
