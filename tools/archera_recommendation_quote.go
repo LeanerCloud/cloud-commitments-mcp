@@ -157,11 +157,15 @@ func (t *archeraRecQuoteTool) Register(server *mcp.Server) error {
 // archeraQuoteError maps the library's typed failure to fixed text; the vendor
 // cause is already dropped by the library.
 func archeraQuoteError(err error, key string) error {
+	return archeraTypedQuoteError("archera recommendation quote failed", err, key)
+}
+
+func archeraTypedQuoteError(prefix string, err error, key string) error {
 	var qe *insurance.QuoteError
 	if !errors.As(err, &qe) {
 		return archeraError(err, key)
 	}
-	text := fmt.Sprintf("archera recommendation quote failed: %s at %s", qe.Kind, qe.Stage)
+	text := fmt.Sprintf("%s: %s at %s", prefix, qe.Kind, qe.Stage)
 	if qe.Status != 0 {
 		retry := "retry after: not given"
 		if qe.RetryAfter > 0 {

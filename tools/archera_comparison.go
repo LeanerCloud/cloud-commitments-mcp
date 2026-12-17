@@ -109,20 +109,37 @@ func (t *archeraComparisonTool) Register(s *mcp.Server) error {
 	return nil
 }
 
+func readEnvTrimmed(name string, missing *[]string) string {
+	v := strings.TrimSpace(os.Getenv(name))
+	if v == "" {
+		*missing = append(*missing, name)
+	}
+	return v
+}
+
+// archeraOrgConfig reads the operator's Archera API key and organization ID
+// from the environment at call time. Missing names are reported, never values.
+func archeraOrgConfig() (insurance.Config, error) {
+	var missing []string
+	cfg := insurance.Config{
+		APIKey: insurance.NewSecret(readEnvTrimmed(EnvArcheraAPIKey, &missing)),
+		OrgID:  readEnvTrimmed(EnvArcheraOrgID, &missing),
+	}
+	if len(missing) > 0 {
+		return insurance.Config{}, fmt.Errorf(
+			"archera is not configured: set %s and %s in the server environment (missing: %s)",
+			EnvArcheraAPIKey, EnvArcheraOrgID, strings.Join(missing, ", "))
+	}
+	return cfg, nil
+}
+
 // archeraConfig reads the operator's configuration from the environment at
 // call time. Missing names are reported, never values.
 func archeraConfig() (cfg insurance.Config, planID string, err error) {
 	var missing []string
-	get := func(name string) string {
-		v := strings.TrimSpace(os.Getenv(name))
-		if v == "" {
-			missing = append(missing, name)
-		}
-		return v
-	}
-	cfg.APIKey = insurance.NewSecret(get(EnvArcheraAPIKey))
-	cfg.OrgID = get(EnvArcheraOrgID)
-	planID = get(EnvArcheraPlanID)
+	cfg.APIKey = insurance.NewSecret(readEnvTrimmed(EnvArcheraAPIKey, &missing))
+	cfg.OrgID = readEnvTrimmed(EnvArcheraOrgID, &missing)
+	planID = readEnvTrimmed(EnvArcheraPlanID, &missing)
 	if len(missing) > 0 {
 		return insurance.Config{}, "", fmt.Errorf(
 			"archera is not configured: set %s, %s and %s in the server environment (missing: %s)",

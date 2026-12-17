@@ -37,6 +37,7 @@ func registrations() []tools.Registration {
 		tools.NewArcheraComparisonTool(),
 		tools.NewArcheraLineItemsTool(),
 		tools.NewArcheraRecommendationQuoteTool(),
+		tools.NewArcheraCatalogQuoteTool(),
 	}
 }
 
