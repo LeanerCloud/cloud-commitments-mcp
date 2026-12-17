@@ -2,6 +2,7 @@ package tools
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -64,4 +65,32 @@ func TestArcheraComparisonMatchesCoreGolden(t *testing.T) {
 	got := structured(t, res)
 	require.Equal(t, true, got["is_calculating"])
 	assertMatchesCoreGolden(t, insurancetest.ComparisonWithPlanGolden, got)
+}
+
+func TestArcheraRecommendationQuoteComparisonMatchesCoreGolden(t *testing.T) {
+	setArcheraEnv(t)
+	rt := &recordingTransport{respond: func(r *http.Request) (*http.Response, error) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/comparison"):
+			return okTransport(insurancetest.ComparisonWire).RoundTrip(r)
+		case strings.HasSuffix(r.URL.Path, "/commitment-plans/"+testArcheraPlan):
+			return okTransport(insurancetest.PlanWire).RoundTrip(r)
+		}
+		items := okTransport(insurancetest.LineItemsWire)
+		items.header = http.Header{"X-Pagination": {`{"total":1,"total_pages":1,"page":1,"first_page":1,"last_page":1}`}}
+		return items.RoundTrip(r)
+	}}
+	args := map[string]any{
+		"recommendation_id": "9aadf00d-ffff-4aba-8ada-abcdefabcdef", "source_account_id": "Source-account-a",
+		"offering_id": "offering-a", "plan_type": "EC2Instance", "region": "us-east-1", "instance_family": "m5",
+		"term": "1yr", "payment": "no_upfront", "hourly_commitment": "1.25",
+	}
+	out, errText, _ := callQuote(t, rt, args)
+	require.Empty(t, errText)
+	assert.Equal(t, "quote", out["status"])
+	assert.NotEmpty(t, out["non_gating_disclosure"])
+	assert.NotEmpty(t, out["sponsorship_disclosure"])
+	cmp, ok := out["comparison"].(map[string]any)
+	require.True(t, ok)
+	assertMatchesCoreGolden(t, insurancetest.RecommendationQuoteGolden, cmp)
 }
