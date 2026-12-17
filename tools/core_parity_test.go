@@ -25,6 +25,7 @@ func normalizeFetchedAt(t *testing.T, m map[string]any) {
 	ts, err := time.Parse(time.RFC3339, s)
 	require.NoError(t, err)
 	require.True(t, strings.HasSuffix(s, "Z") && ts.Location() == time.UTC, "fetched_at %q is not UTC", s)
+	require.WithinDuration(t, time.Now(), ts, time.Minute, "fetched_at %q is stale", s)
 	m["fetched_at"] = coreFetchedAt
 }
 
@@ -44,7 +45,7 @@ func TestCoreParityFixturesDoNotContainCredentials(t *testing.T) {
 }
 
 func TestNormalizeFetchedAtRejectsNonUTC(t *testing.T) {
-	for _, bad := range []string{"2026-01-02T03:04:05+02:00", "2026-01-02T03:04:05+00:00", "not-a-time", ""} {
+	for _, bad := range []string{"2001-01-01T00:00:00Z", "2026-01-02T03:04:05+02:00", "2026-01-02T03:04:05+00:00", "not-a-time", ""} {
 		inner := &testing.T{}
 		done := make(chan struct{})
 		go func() {
