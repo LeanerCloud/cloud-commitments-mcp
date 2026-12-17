@@ -160,6 +160,12 @@ func TestToolAnnotationsValueAssertions(t *testing.T) {
 				assert.Falsef(t, d.Annotations.IdempotentHint, "tool %q must be IdempotentHint=false", d.Name)
 				assert.Truef(t, *d.Annotations.OpenWorldHint, "tool %q reaches api.archera.ai so must be OpenWorldHint=true", d.Name)
 				assert.Falsef(t, d.RealPurchaseEnabled, "tool %q has no purchase path", d.Name)
+			case d.Action == "plan":
+				assert.Truef(t, d.Annotations.ReadOnlyHint, "tool %q is a pure plan assembler so must be ReadOnlyHint=true", d.Name)
+				assert.Falsef(t, *d.Annotations.DestructiveHint, "tool %q must be DestructiveHint=false", d.Name)
+				assert.Falsef(t, d.Annotations.IdempotentHint, "tool %q must be IdempotentHint=false", d.Name)
+				assert.Falsef(t, *d.Annotations.OpenWorldHint, "tool %q performs no I/O so must be OpenWorldHint=false", d.Name)
+				assert.Falsef(t, d.RealPurchaseEnabled, "tool %q has no purchase path", d.Name)
 			default:
 				// The one remaining role today is cudly_list_commitment_actions, the
 				// in-process catalog: closed-world by construction (it only ever reads
