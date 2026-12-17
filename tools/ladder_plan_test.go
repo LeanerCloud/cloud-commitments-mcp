@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -164,6 +165,39 @@ func TestLadderPlanRejectsInvalidInputs(t *testing.T) {
 		"unknown provider": func(a map[string]any) {
 			a["scope"].(map[string]any)["provider"] = "digitalocean"
 		},
+		"negative target": func(a map[string]any) {
+			a["target_usd_per_hour"] = "-1"
+		},
+		"negative net_existing": func(a map[string]any) {
+			a["result"].(map[string]any)["net_existing_usd_per_hour"] = "-0.5"
+		},
+		"negative gap": func(a map[string]any) {
+			a["result"].(map[string]any)["allocations"].([]any)[0].(map[string]any)["gap_usd_per_hour"] = "-5"
+		},
+		"zero gap": func(a map[string]any) {
+			a["result"].(map[string]any)["allocations"].([]any)[0].(map[string]any)["gap_usd_per_hour"] = "0"
+		},
+		"negative on_demand_equivalent": func(a map[string]any) {
+			a["result"].(map[string]any)["allocations"].([]any)[0].(map[string]any)["on_demand_equivalent_usd_per_hour"] = "-1"
+		},
+		"negative rate": func(a map[string]any) {
+			a["result"].(map[string]any)["allocations"].([]any)[0].(map[string]any)["rate"] = "-0.5"
+		},
+		"zero rate": func(a map[string]any) {
+			a["result"].(map[string]any)["allocations"].([]any)[0].(map[string]any)["rate"] = "0"
+		},
+		"rate above one": func(a map[string]any) {
+			a["result"].(map[string]any)["allocations"].([]any)[0].(map[string]any)["rate"] = "1.01"
+		},
+		"negative lookback_days": func(a map[string]any) {
+			a["baseline"].(map[string]any)["lookback_days"] = -1
+		},
+		"negative percentile": func(a map[string]any) {
+			a["baseline"].(map[string]any)["percentile"] = -0.1
+		},
+		"percentile above 100": func(a map[string]any) {
+			a["baseline"].(map[string]any)["percentile"] = 100.1
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -171,6 +205,37 @@ func TestLadderPlanRejectsInvalidInputs(t *testing.T) {
 			mut(args)
 			_, errText := callLadderPlan(t, args)
 			require.NotEmpty(t, errText)
+		})
+	}
+
+	validStructArgs := func() ladderPlanArgs {
+		b, err := json.Marshal(ladderPlanGoldenArgs())
+		require.NoError(t, err)
+		var out ladderPlanArgs
+		require.NoError(t, json.Unmarshal(b, &out))
+		return out
+	}
+	for name, mut := range map[string]func(*ladderPlanArgs){
+		"NaN percentile": func(a *ladderPlanArgs) { a.Baseline.Percentile = math.NaN() },
+		"Inf percentile": func(a *ladderPlanArgs) { a.Baseline.Percentile = math.Inf(1) },
+		"NaN low_water":  func(a *ladderPlanArgs) { v := math.NaN(); a.Baseline.LowWaterUSDPerHour = &v },
+		"Inf stable":     func(a *ladderPlanArgs) { v := math.Inf(-1); a.Baseline.StableUSDPerHour = &v },
+		"NaN family":     func(a *ladderPlanArgs) { a.Baseline.StableUSDPerHourByFamily = map[string]float64{"m5": math.NaN()} },
+		"Inf run_cap": func(a *ladderPlanArgs) {
+			v := math.Inf(1)
+			a.RunCaps = &ladderRunCapsArg{MaxHourlyCommitPerRun: &v, MaxActionsPerRun: 2}
+		},
+		"NaN buffer_threshold": func(a *ladderPlanArgs) {
+			v := math.NaN()
+			a.RunCaps = &ladderRunCapsArg{BufferUtilizationThresholdPct: &v, MaxActionsPerRun: 2}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			args := validStructArgs()
+			mut(&args)
+			_, _, err := (&ladderPlanTool{}).handle(context.Background(), nil, args)
+			require.Error(t, err)
 		})
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -162,6 +163,8 @@ func (t *archeraComparisonTool) handle(ctx context.Context, _ *mcp.CallToolReque
 	for _, p := range args.PaymentOptions {
 		req.PaymentOptions = append(req.PaymentOptions, insurance.PaymentOption(p))
 	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	cmp, err := client.Comparison(ctx, req)
 	if err != nil {
 		return nil, archeraComparisonDTO{}, archeraError(err, key)

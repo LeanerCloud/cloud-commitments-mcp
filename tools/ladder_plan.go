@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"time"
 
@@ -113,14 +114,88 @@ func parseOptionalRat(field string, raw *string) (*big.Rat, error) {
 	return r, nil
 }
 
+func parseNonnegOptionalRat(field string, raw *string) (*big.Rat, error) {
+	r, err := parseOptionalRat(field, raw)
+	if err != nil {
+		return nil, err
+	}
+	if r != nil && r.Sign() < 0 {
+		return nil, fmt.Errorf("%s must be nonnegative", field)
+	}
+	return r, nil
+}
+
+func parsePositiveRat(field, raw string) (*big.Rat, error) {
+	r, err := exchange.ParseDecimalRat(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", field, err)
+	}
+	if r.Sign() <= 0 {
+		return nil, fmt.Errorf("%s must be positive", field)
+	}
+	return r, nil
+}
+
+func parseOptionalRateRat(field string, raw *string) (*big.Rat, error) {
+	r, err := parseOptionalRat(field, raw)
+	if err != nil {
+		return nil, err
+	}
+	if r != nil && (r.Sign() <= 0 || r.Cmp(big.NewRat(1, 1)) > 0) {
+		return nil, fmt.Errorf("%s must be in (0, 1]", field)
+	}
+	return r, nil
+}
+
+func checkFiniteFloat(field string, v float64) error {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return fmt.Errorf("%s must be finite, got %g", field, v)
+	}
+	return nil
+}
+
+func checkFiniteFloatPtr(field string, v *float64) error {
+	if v == nil {
+		return nil
+	}
+	return checkFiniteFloat(field, *v)
+}
+
+func (b ladderBaselineArg) validate() error {
+	if b.LookbackDays < 0 {
+		return fmt.Errorf("baseline.lookback_days %d must be nonnegative", b.LookbackDays)
+	}
+	if err := checkFiniteFloat("baseline.percentile", b.Percentile); err != nil {
+		return err
+	}
+	if b.Percentile < 0 || b.Percentile > 100 {
+		return fmt.Errorf("baseline.percentile %g must be in [0, 100]", b.Percentile)
+	}
+	if err := checkFiniteFloatPtr("baseline.low_water_usd_per_hour", b.LowWaterUSDPerHour); err != nil {
+		return err
+	}
+	if err := checkFiniteFloatPtr("baseline.stable_usd_per_hour", b.StableUSDPerHour); err != nil {
+		return err
+	}
+	for family, val := range b.StableUSDPerHourByFamily {
+		if err := checkFiniteFloat("baseline.stable_usd_per_hour_by_family["+family+"]", val); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (a ladderPlanArgs) toPlanInput() (*ladder.PlanInput, *ladder.LadderConfig, error) {
 	now, err := time.Parse(time.RFC3339, a.Now)
 	if err != nil {
 		return nil, nil, fmt.Errorf("now must be RFC3339: %w", err)
 	}
-	target, err := parseOptionalRat("target_usd_per_hour", a.TargetUSDPerHour)
+	target, err := parseNonnegOptionalRat("target_usd_per_hour", a.TargetUSDPerHour)
 	if err != nil {
 		return nil, nil, err
+	}
+	if bErr := a.Baseline.validate(); bErr != nil {
+		return nil, nil, bErr
 	}
 	res, err := a.Result.toAllocateResult()
 	if err != nil {
@@ -146,13 +221,22 @@ func (a ladderPlanArgs) toPlanInput() (*ladder.PlanInput, *ladder.LadderConfig, 
 			Percentile:               a.Baseline.Percentile,
 		},
 	}
-	cfg := a.RunCaps.toLadderConfig(scope)
+	cfg, err := a.RunCaps.toLadderConfig(scope)
+	if err != nil {
+		return nil, nil, err
+	}
 	return in, cfg, nil
 }
 
-func (c *ladderRunCapsArg) toLadderConfig(scope ladder.Scope) *ladder.LadderConfig {
+func (c *ladderRunCapsArg) toLadderConfig(scope ladder.Scope) (*ladder.LadderConfig, error) {
 	if c == nil {
-		return nil
+		return nil, nil
+	}
+	if err := checkFiniteFloatPtr("run_caps.max_hourly_commit_per_run", c.MaxHourlyCommitPerRun); err != nil {
+		return nil, err
+	}
+	if err := checkFiniteFloatPtr("run_caps.buffer_utilization_threshold_pct", c.BufferUtilizationThresholdPct); err != nil {
+		return nil, err
 	}
 	threshold := ladder.DefaultBufferUtilizationThresholdPct
 	if c.BufferUtilizationThresholdPct != nil {
@@ -163,13 +247,16 @@ func (c *ladderRunCapsArg) toLadderConfig(scope ladder.Scope) *ladder.LadderConf
 		MaxHourlyCommitPerRun:         c.MaxHourlyCommitPerRun,
 		MaxActionsPerRun:              c.MaxActionsPerRun,
 		BufferUtilizationThresholdPct: threshold,
-	}
+	}, nil
 }
 
 func (r ladderAllocateResultArg) toAllocateResult() (*ladder.AllocateResult, error) {
 	netExisting, err := exchange.ParseDecimalRat(r.NetExistingUSDPerHour)
 	if err != nil {
 		return nil, fmt.Errorf("result.net_existing_usd_per_hour: %w", err)
+	}
+	if netExisting.Sign() < 0 {
+		return nil, errors.New("result.net_existing_usd_per_hour must be nonnegative")
 	}
 	allocs, err := toLadderAllocations(r.Allocations)
 	if err != nil {
@@ -194,15 +281,15 @@ func (r ladderAllocateResultArg) toAllocateResult() (*ladder.AllocateResult, err
 func toLadderAllocations(src []ladderAllocationArg) ([]ladder.Allocation, error) {
 	out := make([]ladder.Allocation, 0, len(src))
 	for i, a := range src {
-		gap, err := exchange.ParseDecimalRat(a.GapUSDPerHour)
-		if err != nil {
-			return nil, fmt.Errorf("result.allocations[%d].gap_usd_per_hour: %w", i, err)
-		}
-		od, err := parseOptionalRat(fmt.Sprintf("result.allocations[%d].on_demand_equivalent_usd_per_hour", i), a.OnDemandEquivalentUSDPerHour)
+		gap, err := parsePositiveRat(fmt.Sprintf("result.allocations[%d].gap_usd_per_hour", i), a.GapUSDPerHour)
 		if err != nil {
 			return nil, err
 		}
-		rate, err := parseOptionalRat(fmt.Sprintf("result.allocations[%d].rate", i), a.Rate)
+		od, err := parseNonnegOptionalRat(fmt.Sprintf("result.allocations[%d].on_demand_equivalent_usd_per_hour", i), a.OnDemandEquivalentUSDPerHour)
+		if err != nil {
+			return nil, err
+		}
+		rate, err := parseOptionalRateRat(fmt.Sprintf("result.allocations[%d].rate", i), a.Rate)
 		if err != nil {
 			return nil, err
 		}
