@@ -34,7 +34,8 @@
         "CUDLY_MCP_BUDGET_USD": "${user_config.budget_usd}",
         "ARCHERA_API_KEY": "${user_config.archera_api_key}",
         "ARCHERA_ORG_ID": "${user_config.archera_org_id}",
-        "ARCHERA_PLAN_ID": "${user_config.archera_plan_id}"
+        "ARCHERA_PLAN_ID": "${user_config.archera_plan_id}",
+        "CUDLY_MCP_ARCHERA_BETA_CATALOG": "${user_config.archera_beta_catalog}"
       },
       "platform_overrides": {
         "darwin": {
@@ -50,7 +51,8 @@
             "CUDLY_MCP_BUDGET_USD": "${user_config.budget_usd}",
             "ARCHERA_API_KEY": "${user_config.archera_api_key}",
             "ARCHERA_ORG_ID": "${user_config.archera_org_id}",
-            "ARCHERA_PLAN_ID": "${user_config.archera_plan_id}"
+            "ARCHERA_PLAN_ID": "${user_config.archera_plan_id}",
+            "CUDLY_MCP_ARCHERA_BETA_CATALOG": "${user_config.archera_beta_catalog}"
           }
         },
         "linux": {
@@ -66,7 +68,8 @@
             "CUDLY_MCP_BUDGET_USD": "${user_config.budget_usd}",
             "ARCHERA_API_KEY": "${user_config.archera_api_key}",
             "ARCHERA_ORG_ID": "${user_config.archera_org_id}",
-            "ARCHERA_PLAN_ID": "${user_config.archera_plan_id}"
+            "ARCHERA_PLAN_ID": "${user_config.archera_plan_id}",
+            "CUDLY_MCP_ARCHERA_BETA_CATALOG": "${user_config.archera_beta_catalog}"
           }
         }
       }
@@ -125,7 +128,7 @@
     "archera_api_key": {
       "type": "string",
       "title": "Archera API key",
-      "description": "Optional. Enables the read-only Archera plan listing, comparison and recommendation quote tools. Sent only to https://api.archera.ai. Leave empty to keep the tools disabled.",
+      "description": "Optional. Enables the read-only Archera plan listing, comparison, recommendation quote, and beta catalog quote tools. Sent only to https://api.archera.ai. Leave empty to keep the tools disabled.",
       "sensitive": true,
       "required": false,
       "default": ""
@@ -143,6 +146,13 @@
       "description": "Optional. Archera commitment plan UUID to list, compare or quote against, used with the API key above.",
       "required": false,
       "default": ""
+    },
+    "archera_beta_catalog": {
+      "type": "boolean",
+      "title": "Enable Archera Beta v1 catalog quote tool",
+      "description": "Default off. Opts in to cudly_archera_catalog_quote (spec-derived Beta v1 endpoints; requires #798 live verification and privacy sign-off). Leave false unless you intentionally opt in.",
+      "default": false,
+      "required": false
     }
   },
   "privacy_policies": [

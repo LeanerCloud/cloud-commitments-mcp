@@ -75,21 +75,28 @@
         },
         {
           "name": "ARCHERA_API_KEY",
-          "description": "Archera API key for the read-only Archera tools (cudly_archera_line_items, cudly_archera_comparison, cudly_archera_recommendation_quote). Unset (the default) disables those tools: calls return an error and send no request. The key is sent only as the x-api-key header to https://api.archera.ai.",
+          "description": "Archera API key for the read-only Archera tools (cudly_archera_line_items, cudly_archera_comparison, cudly_archera_recommendation_quote, cudly_archera_catalog_quote). Unset (the default) disables those tools: calls return an error and send no request. The key is sent only as the x-api-key header to https://api.archera.ai.",
           "isRequired": false,
           "isSecret": true,
           "format": "string"
         },
         {
           "name": "ARCHERA_ORG_ID",
-          "description": "Archera organization UUID for the read-only Archera tools. Required together with ARCHERA_API_KEY and ARCHERA_PLAN_ID.",
+          "description": "Archera organization UUID for the read-only Archera tools. Required together with ARCHERA_API_KEY (and ARCHERA_PLAN_ID for plan-scoped tools).",
           "isRequired": false,
           "isSecret": false,
           "format": "string"
         },
         {
           "name": "ARCHERA_PLAN_ID",
-          "description": "Archera commitment plan UUID for the read-only Archera tools. Required together with ARCHERA_API_KEY and ARCHERA_ORG_ID.",
+          "description": "Archera commitment plan UUID for the plan-scoped Archera tools. Required together with ARCHERA_API_KEY and ARCHERA_ORG_ID.",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string"
+        },
+        {
+          "name": "CUDLY_MCP_ARCHERA_BETA_CATALOG",
+          "description": "Set to true (or 1) to enable the read-only cudly_archera_catalog_quote beta catalog tool (spec-derived Beta v1 endpoints; requires #798 live verification and privacy sign-off). Unset (the default) refuses all calls with zero HTTP requests.",
           "isRequired": false,
           "isSecret": false,
           "format": "string"

@@ -233,6 +233,8 @@ func TestListCommitmentActionsIncludesItself(t *testing.T) {
 	assert.Contains(t, names, "cudly_list_commitment_actions",
 		"the catalog cudly_list_commitment_actions returns must include its own entry, got: %v", names)
 	assert.Contains(t, names, "cudly_archera_line_items")
+	assert.Contains(t, names, "cudly_archera_catalog_quote")
+	assert.Contains(t, names, "cudly_ladder_plan")
 	for _, action := range catalog.Actions {
 		if action.Name == "cudly_archera_line_items" {
 			assert.Equal(t, "insurance", action.Product)
@@ -242,6 +244,40 @@ func TestListCommitmentActionsIncludesItself(t *testing.T) {
 			assert.Contains(t, action.Description, "cudly_archera_comparison")
 		}
 	}
+}
+
+func TestArcheraCatalogQuoteDisabledAndLadderPlanLiveWiring(t *testing.T) {
+	t.Setenv(tools.EnvArcheraBetaCatalog, "")
+	ctx := context.Background()
+	session := connectTestServer(t)
+
+	catRes, err := session.CallTool(ctx, &gosdk.CallToolParams{
+		Name: "cudly_archera_catalog_quote",
+		Arguments: map[string]any{
+			"region": "us-east-1", "instance_type": "m5.large", "count": 1,
+			"term_years": 1, "payment_option": "no-upfront",
+		},
+	})
+	require.NoError(t, err)
+	assert.True(t, catRes.IsError, "cudly_archera_catalog_quote must refuse by default")
+
+	ladderRes, err := session.CallTool(ctx, &gosdk.CallToolParams{
+		Name: "cudly_ladder_plan",
+		Arguments: map[string]any{
+			"scope":    map[string]any{"provider": "aws", "account_id": "acct-1"},
+			"now":      "2026-11-12T10:00:00Z",
+			"baseline": map[string]any{"lookback_days": 30, "percentile": 5.0},
+			"result":   map[string]any{"net_existing_usd_per_hour": "0"},
+			"tranches": map[string]any{},
+		},
+	})
+	require.NoError(t, err)
+	require.False(t, ladderRes.IsError)
+	b, err := json.Marshal(ladderRes.StructuredContent)
+	require.NoError(t, err)
+	var dto map[string]any
+	require.NoError(t, json.Unmarshal(b, &dto))
+	assert.Equal(t, true, dto["is_no_op"])
 }
 
 func TestArcheraListingRootDiscoveryWithoutConfiguration(t *testing.T) {
