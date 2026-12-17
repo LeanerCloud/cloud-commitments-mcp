@@ -115,10 +115,13 @@ func archeraListingRowDTO(row insurance.LineItem, key string) (archeraListingRow
 		value := text(*s)
 		return &value
 	}
-	mapper := &archeraMapper{}
-	commitment, duration := mapper.dec(row.SelectedCommitment), mapper.dec(row.Offer.DurationSeconds)
-	if mapper.err != nil {
-		return archeraListingRow{}, mapper.err
+	commitment, err := insurance.Decimal(row.SelectedCommitment)
+	if err != nil {
+		return archeraListingRow{}, err
+	}
+	duration, err := insurance.Decimal(row.Offer.DurationSeconds)
+	if err != nil {
+		return archeraListingRow{}, err
 	}
 	if commitment == nil {
 		return archeraListingRow{}, errors.New("line-item selected commitment is unavailable")
