@@ -94,3 +94,18 @@ func TestArcheraRecommendationQuoteComparisonMatchesCoreGolden(t *testing.T) {
 	require.True(t, ok)
 	assertMatchesCoreGolden(t, insurancetest.RecommendationQuoteGolden, cmp)
 }
+
+func TestArcheraCatalogQuoteMatchesCoreGolden(t *testing.T) {
+	t.Setenv(EnvArcheraBetaCatalog, "true")
+	t.Setenv(EnvArcheraAPIKey, testArcheraKey)
+	t.Setenv(EnvArcheraOrgID, testCatalogOrg)
+	t.Setenv(EnvArcheraPlanID, "")
+	_, hc := newCatalogTestClient(t, string(insurancetest.CatalogSKUsEC2), string(insurancetest.CatalogOfferComparisonEC2))
+	out, errText, _ := callCatalogQuote(t, hc, catalogQuoteArgs())
+	require.Empty(t, errText)
+	assert.Equal(t, "quote", out["status"])
+	assert.Contains(t, out["spec_derived_notice"], "#798")
+	quote, ok := out["quote"].(map[string]any)
+	require.True(t, ok)
+	assertMatchesCoreGolden(t, insurancetest.CatalogQuoteGolden, quote)
+}
