@@ -45,7 +45,14 @@ func TestCoreParityFixturesDoNotContainCredentials(t *testing.T) {
 }
 
 func TestNormalizeFetchedAtRejectsNonUTC(t *testing.T) {
-	for _, bad := range []string{"2001-01-01T00:00:00Z", "2026-01-02T03:04:05+02:00", "2026-01-02T03:04:05+00:00", "not-a-time", ""} {
+	now := time.Now()
+	for _, bad := range []string{
+		"2001-01-01T00:00:00Z",
+		now.In(time.FixedZone("x", 7200)).Format(time.RFC3339),
+		now.In(time.FixedZone("z", 0)).Format("2006-01-02T15:04:05+00:00"),
+		"not-a-time",
+		"",
+	} {
 		inner := &testing.T{}
 		done := make(chan struct{})
 		go func() {
