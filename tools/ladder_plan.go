@@ -16,10 +16,10 @@ const (
 	ladderPlanTitle = "Build commitment ladder plan (read-only)"
 
 	ladderPlanDescription = "Read-only commitment ladder plan assembler over pkg/ladder.BuildPlan, ValidateRunCaps, " +
-		"and BuildPlanDTO. Accepts typed PlanInput fields (scope, RFC3339 now, optional decimal target_usd_per_hour, " +
+		"and BuildPlanDTO. Accepts typed PlanInput fields (scope, RFC3339 now, optional target_usd_per_hour, " +
 		"baseline, allocate result, tranche result, and optional run_caps) and returns the canonical PlanSummaryDTO " +
-		"with decimal strings (never fractions). All USD amounts, including baseline USD fields, are strings: decimals or " +
-		"a/b rationals of at most 64 characters, with no 0x prefix and no underscores. " +
+		"with decimal strings (never fractions). All plan-input USD amounts (everything except run_caps), including baseline USD fields, are strings: decimals or " +
+		"a/b rationals of at most 64 characters, with no 0x prefix and no underscores. run_caps values are JSON numbers. " +
 		"Performs no I/O, makes no cloud or network calls, and executes no purchases."
 )
 
