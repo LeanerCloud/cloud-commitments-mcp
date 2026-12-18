@@ -18,7 +18,7 @@ func ladderPlanGoldenArgs() map[string]any {
 		"now":                 "2026-11-12T10:00:00Z",
 		"target_usd_per_hour": "100",
 		"baseline": map[string]any{
-			"low_water_usd_per_hour": 100.0,
+			"low_water_usd_per_hour": "100",
 			"lookback_days":          30,
 			"percentile":             5.0,
 		},
@@ -207,6 +207,58 @@ func TestLadderPlanRejectsInvalidInputs(t *testing.T) {
 		})
 	}
 
+	for name, tc := range map[string]struct {
+		mut  func(map[string]any)
+		want []string
+	}{
+		"negative low_water": {
+			func(a map[string]any) { a["baseline"].(map[string]any)["low_water_usd_per_hour"] = "-1" },
+			[]string{"baseline.low_water_usd_per_hour"},
+		},
+		"overflow stable": {
+			func(a map[string]any) { a["baseline"].(map[string]any)["stable_usd_per_hour"] = "1e500" },
+			[]string{"baseline.stable_usd_per_hour", "finite"},
+		},
+		"negative family": {
+			func(a map[string]any) {
+				a["baseline"].(map[string]any)["stable_usd_per_hour_by_family"] = map[string]any{"m5": "-1"}
+			},
+			[]string{"stable_usd_per_hour_by_family[m5]"},
+		},
+		"blank family key": {
+			func(a map[string]any) {
+				a["baseline"].(map[string]any)["stable_usd_per_hour_by_family"] = map[string]any{" ": "1"}
+			},
+			[]string{"empty family key"},
+		},
+		"numeric baseline usd": {
+			func(a map[string]any) { a["baseline"].(map[string]any)["low_water_usd_per_hour"] = 100.0 },
+			[]string{"low_water_usd_per_hour"},
+		},
+		"null result": {
+			func(a map[string]any) { a["result"] = nil },
+			[]string{"result is required"},
+		},
+		"null tranches": {
+			func(a map[string]any) { a["tranches"] = nil },
+			[]string{"tranches is required"},
+		},
+		"missing net_existing": {
+			func(a map[string]any) { delete(a["result"].(map[string]any), "net_existing_usd_per_hour") },
+			[]string{"net_existing_usd_per_hour"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			args := ladderPlanGoldenArgs()
+			tc.mut(args)
+			_, errText := callLadderPlan(t, args)
+			for _, w := range tc.want {
+				assert.Contains(t, errText, w)
+			}
+		})
+	}
+
 	validStructArgs := func() ladderPlanArgs {
 		b, err := json.Marshal(ladderPlanGoldenArgs())
 		require.NoError(t, err)
@@ -217,9 +269,6 @@ func TestLadderPlanRejectsInvalidInputs(t *testing.T) {
 	for name, mut := range map[string]func(*ladderPlanArgs){
 		"NaN percentile": func(a *ladderPlanArgs) { a.Baseline.Percentile = math.NaN() },
 		"Inf percentile": func(a *ladderPlanArgs) { a.Baseline.Percentile = math.Inf(1) },
-		"NaN low_water":  func(a *ladderPlanArgs) { v := math.NaN(); a.Baseline.LowWaterUSDPerHour = &v },
-		"Inf stable":     func(a *ladderPlanArgs) { v := math.Inf(-1); a.Baseline.StableUSDPerHour = &v },
-		"NaN family":     func(a *ladderPlanArgs) { a.Baseline.StableUSDPerHourByFamily = map[string]float64{"m5": math.NaN()} },
 		"Inf run_cap": func(a *ladderPlanArgs) {
 			v := math.Inf(1)
 			a.RunCaps = &ladderRunCapsArg{MaxHourlyCommitPerRun: &v, MaxActionsPerRun: 2}
