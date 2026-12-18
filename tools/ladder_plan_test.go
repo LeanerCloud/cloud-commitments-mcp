@@ -3,7 +3,9 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -301,4 +303,30 @@ func TestLadderPlanDescriptor(t *testing.T) {
 	assert.False(t, *d.Annotations.DestructiveHint)
 	require.NotNil(t, d.Annotations.OpenWorldHint)
 	assert.False(t, *d.Annotations.OpenWorldHint)
+}
+
+func TestLadderPlanInputSchemaShape(t *testing.T) {
+	t.Parallel()
+	schema, err := BuildInputSchema[ladderPlanArgs](nil)
+	require.NoError(t, err)
+
+	assert.ElementsMatch(t,
+		[]string{"scope", "now", "target_usd_per_hour", "baseline", "result", "tranches", "run_caps"},
+		slices.Collect(maps.Keys(schema.Properties)))
+	assert.ElementsMatch(t, []string{"scope", "now", "baseline", "result", "tranches"}, schema.Required)
+
+	lowWater := schema.Properties["baseline"].Properties["low_water_usd_per_hour"]
+	require.NotNil(t, lowWater)
+	assert.Contains(t, lowWater.Types, "string")
+	assert.NotContains(t, lowWater.Types, "number")
+
+	assert.ElementsMatch(t, []string{"null", "object"}, schema.Properties["result"].Types)
+	assert.ElementsMatch(t, []string{"null", "object"}, schema.Properties["tranches"].Types)
+
+	allocs := schema.Properties["result"].Properties["allocations"]
+	require.NotNil(t, allocs)
+	require.NotNil(t, allocs.Items)
+	gap := allocs.Items.Properties["gap_usd_per_hour"]
+	require.NotNil(t, gap)
+	assert.NotEmpty(t, gap.Description)
 }

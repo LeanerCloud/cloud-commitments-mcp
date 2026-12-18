@@ -17,7 +17,7 @@ const (
 
 	ladderPlanDescription = "Read-only commitment ladder plan assembler over pkg/ladder.BuildPlan, ValidateRunCaps, " +
 		"and BuildPlanDTO. Accepts typed PlanInput fields (scope, RFC3339 now, optional decimal target_usd_per_hour, " +
-		"baseline, allocate result, tranche result, and optional run_caps) and returns the canonical PlanSummaryDTO " +
+		"baseline with decimal-string USD fields, allocate result, tranche result, and optional run_caps) and returns the canonical PlanSummaryDTO " +
 		"with decimal strings (never fractions). Performs no I/O, makes no cloud or network calls, and executes no purchases."
 )
 
