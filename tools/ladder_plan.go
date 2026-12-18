@@ -17,8 +17,10 @@ const (
 
 	ladderPlanDescription = "Read-only commitment ladder plan assembler over pkg/ladder.BuildPlan, ValidateRunCaps, " +
 		"and BuildPlanDTO. Accepts typed PlanInput fields (scope, RFC3339 now, optional decimal target_usd_per_hour, " +
-		"baseline with decimal-string USD fields, allocate result, tranche result, and optional run_caps) and returns the canonical PlanSummaryDTO " +
-		"with decimal strings (never fractions). Performs no I/O, makes no cloud or network calls, and executes no purchases."
+		"baseline, allocate result, tranche result, and optional run_caps) and returns the canonical PlanSummaryDTO " +
+		"with decimal strings (never fractions). All USD amounts, including baseline USD fields, are strings: decimals or " +
+		"a/b rationals of at most 64 characters, with no 0x prefix and no underscores. " +
+		"Performs no I/O, makes no cloud or network calls, and executes no purchases."
 )
 
 type ladderRunCapsArg struct {
@@ -39,6 +41,7 @@ func checkFiniteFloat(field string, v float64) error {
 	}
 	return nil
 }
+
 func checkFiniteFloatPtr(field string, v *float64) error {
 	if v == nil {
 		return nil
