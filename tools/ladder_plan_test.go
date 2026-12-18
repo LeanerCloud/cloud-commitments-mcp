@@ -116,6 +116,36 @@ func TestLadderPlanValidateRunCaps(t *testing.T) {
 	assert.Contains(t, errText, "max_actions_per_run")
 }
 
+// The threshold only reaches core ValidateRunCaps (BuildPlan never reads it), so
+// it is observable only through that range check: valid values pass and
+// out-of-range neighbors are refused with the exact core text.
+func TestLadderPlanBufferUtilizationThresholdPassThrough(t *testing.T) {
+	t.Parallel()
+	withThreshold := func(v float64) map[string]any {
+		args := ladderPlanGoldenArgs()
+		args["run_caps"] = map[string]any{"buffer_utilization_threshold_pct": v, "max_actions_per_run": 2}
+		return args
+	}
+	for _, tc := range []struct {
+		name    string
+		wantErr string
+		value   float64
+	}{
+		{"accepts 0.5", "", 0.5},
+		{"accepts 50", "", 50},
+		{"accepts 100", "", 100},
+		{"refuses 0", "config: buffer_utilization_threshold_pct 0 must be in (0, 100]", 0},
+		{"refuses -5", "config: buffer_utilization_threshold_pct -5 must be in (0, 100]", -5},
+		{"refuses 100.5", "config: buffer_utilization_threshold_pct 100.5 must be in (0, 100]", 100.5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, errText := callLadderPlan(t, withThreshold(tc.value))
+			assert.Equal(t, tc.wantErr, errText)
+		})
+	}
+}
+
 func TestLadderPlanNilTargetAndExactDecimals(t *testing.T) {
 	t.Parallel()
 	args := map[string]any{
