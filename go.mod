@@ -3,15 +3,15 @@ module github.com/LeanerCloud/cloud-commitments-mcp
 go 1.26.12
 
 require (
-	github.com/aws/aws-sdk-go-v2 v1.51.0
+	github.com/aws/aws-sdk-go-v2 v1.51.2
 	github.com/aws/aws-sdk-go-v2/config v1.33.27 // indirect
 	github.com/aws/aws-sdk-go-v2/service/costexplorer v1.76.0 // indirect
-	github.com/aws/aws-sdk-go-v2/service/ec2 v1.355.1
-	github.com/aws/aws-sdk-go-v2/service/elasticache v1.68.1
-	github.com/aws/aws-sdk-go-v2/service/memorydb v1.45.1
-	github.com/aws/aws-sdk-go-v2/service/opensearch v1.92.1
-	github.com/aws/aws-sdk-go-v2/service/rds v1.139.0
-	github.com/aws/aws-sdk-go-v2/service/redshift v1.75.1
+	github.com/aws/aws-sdk-go-v2/service/ec2 v1.357.0
+	github.com/aws/aws-sdk-go-v2/service/elasticache v1.68.3
+	github.com/aws/aws-sdk-go-v2/service/memorydb v1.45.3
+	github.com/aws/aws-sdk-go-v2/service/opensearch v1.92.3
+	github.com/aws/aws-sdk-go-v2/service/rds v1.139.2
+	github.com/aws/aws-sdk-go-v2/service/redshift v1.75.3
 	github.com/stretchr/testify v1.12.1
 )
 
@@ -34,14 +34,14 @@ require (
 	github.com/AzureAD/microsoft-authentication-library-for-go v1.10.1 // indirect
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.8 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.12 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.18 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.18 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.30 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.18 // indirect
-	github.com/aws/aws-sdk-go-v2/service/savingsplans v1.43.1
+	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.20 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.20 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.32 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.20 // indirect
+	github.com/aws/aws-sdk-go-v2/service/savingsplans v1.43.3
 	github.com/aws/aws-sdk-go-v2/service/sso v1.39.8 // indirect
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.44.8 // indirect
-	github.com/aws/smithy-go v1.31.0
+	github.com/aws/smithy-go v1.32.0
 	github.com/felixge/httpsnoop v1.1.0 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
@@ -76,7 +76,7 @@ require (
 	github.com/LeanerCloud/cloud-commitments-go/providers/aws v0.0.0-20261218120917-93d8e49e9f2c
 	github.com/LeanerCloud/cloud-commitments-go/providers/azure v0.0.0-20261218120917-93d8e49e9f2c
 	github.com/LeanerCloud/cloud-commitments-go/providers/gcp v0.0.0-20261218120917-93d8e49e9f2c
-	github.com/aws/aws-sdk-go-v2/service/sts v1.57.1
+	github.com/aws/aws-sdk-go-v2/service/sts v1.57.3
 	github.com/google/jsonschema-go v0.4.4
 	github.com/google/uuid v1.6.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
@@ -88,7 +88,7 @@ require (
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/billingbenefits/armbillingbenefits v1.0.0 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/cosmos/armcosmos/v2 v2.7.0 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/reservations/armreservations v1.1.0 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.18 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.20 // indirect
 	github.com/aws/aws-sdk-go-v2/service/organizations v1.64.0 // indirect
 	github.com/aws/aws-sdk-go-v2/service/signin v1.14.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
